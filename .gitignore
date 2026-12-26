@@ -1,0 +1,14 @@
+# Virtual environment (jangan di-push ke GitHub, teman cukup buat venv & pip install -r requirements.txt)
+venv/
+.venv/
+env/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+*.log

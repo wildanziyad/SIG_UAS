@@ -1,0 +1,606 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Panel Admin Database — Titik Skena WebGIS</title>
+  <link rel="icon" type="image/png" href="{% static 'webgis/img/logo_titik_skena.png' %}">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="{% static 'webgis/css/admin_panel.css' %}?v=7">
+</head>
+<body
+  data-img-barista="{% static 'webgis/img/char_barista.jpg' %}"
+  data-img-damkar="{% static 'webgis/img/char_damkar.jpg' %}"
+>
+
+<!-- Soft Ambient Dashboard-Matched Background Shapes -->
+<div class="bg-orb orb-1"></div>
+<div class="bg-orb orb-2"></div>
+
+<div class="admin-shell">
+
+  <!-- ========== LEFT CURVED ESPRESSO SIDEBAR (REFERENCE GAMBAR 1) ========== -->
+  <aside class="admin-rail">
+    <div class="rail-top">
+      <a class="rail-brand" href="{% url 'admin_panel' %}">
+        <div class="rail-logo-wrap">
+          <img src="{% static 'webgis/img/logo_titik_skena.png' %}" alt="Logo Titik Skena">
+        </div>
+        <div class="rail-brand-text">
+          <span class="rb-main">Titik Skena Admin</span>
+          <span class="rb-sub">Spatial DB Manager</span>
+        </div>
+      </a>
+
+      <div class="rail-section-lbl">Menu Utama</div>
+      <nav class="rail-nav" aria-label="Navigasi Panel Admin">
+        <button type="button" class="rail-item active" data-page="page-overview">
+          <span class="ri-ico">🏠</span>
+          <span class="ri-txt">Beranda Admin</span>
+        </button>
+
+        <button type="button" class="rail-item" data-page="page-coffee">
+          <span class="ri-ico">☕</span>
+          <span class="ri-txt">Coffee Shop</span>
+          <span class="ri-badge" id="sideCntCoffee">0</span>
+        </button>
+
+        <button type="button" class="rail-item" data-page="page-fire">
+          <span class="ri-ico">🚒</span>
+          <span class="ri-txt">Pos Damkar</span>
+          <span class="ri-badge fire" id="sideCntFire">0</span>
+        </button>
+
+        <button type="button" class="rail-item" data-page="page-map">
+          <span class="ri-ico">🗺️</span>
+          <span class="ri-txt">Peta Editor</span>
+          <span class="ri-badge gis">GIS</span>
+        </button>
+
+        <button type="button" class="rail-item" data-page="page-export">
+          <span class="ri-ico">📦</span>
+          <span class="ri-txt">Ekspor &amp; Log</span>
+        </button>
+      </nav>
+    </div>
+
+    <!-- GAMBAR 3 UPGRADED: CLEAN STYLED SYSTEM ACCESS BUTTONS -->
+    <div class="rail-bottom">
+      <div class="rail-section-lbl">Akses Sistem</div>
+      <div class="sys-btn-stack">
+        <a class="sys-btn sys-btn-user" href="{% url 'dashboard' %}">
+          <span class="sb-ico">🌐</span>
+          <span>Dashboard User</span>
+        </a>
+        <a class="sys-btn sys-btn-django" href="/admin/" target="_blank" rel="noopener">
+          <span class="sb-ico">⚙️</span>
+          <span>Django Admin DB</span>
+        </a>
+        <a class="sys-btn sys-btn-logout" href="{% url 'admin_logout' %}">
+          <span class="sb-ico">🚪</span>
+          <span>Keluar (Logout)</span>
+        </a>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ========== RIGHT WORKSPACE ========== -->
+  <div class="admin-workspace">
+
+    <!-- CLEAN TOPBAR (GAMBAR 1 STYLE) -->
+    <header class="ws-topbar">
+      <div class="ws-search-wrap">
+        <span class="ws-s-ico">🔍</span>
+        <input type="text" id="adminGlobalSearch" placeholder="Cari Coffee Shop, Pos Damkar, jalan, atau sektor...">
+        <button type="button" class="ws-s-clear" id="btnClearGlobalSearch" title="Hapus pencarian">✕</button>
+      </div>
+
+      <div class="ws-top-right">
+        <span class="db-live-pill"><span class="status-dot"></span> SQLite DB Aktif</span>
+        <div class="profile-chip">
+          <img src="{% static 'webgis/img/char_admin.jpg' %}" alt="Admin">
+          <div class="pc-info">
+            <span class="pc-name">{{ admin_username }}</span>
+            <span class="pc-role">Administrator DB</span>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- DEDICATED PAGE VIEWS (SWITCHED BY SIDEBAR) -->
+    <main class="ws-content">
+
+      <!-- ==================== PAGE 1: BERANDA ADMIN (GAMBAR 1 + CALM VIDEO) ==================== -->
+      <section id="page-overview" class="admin-page active">
+
+        <!-- Widescreen Real-Footage Calm Cinema Video -->
+        <div class="admin-video-banner" aria-label="Video Suasana Titik Skena Admin">
+          <video id="adminHeroVideo" autoplay loop playsinline preload="auto" poster="{% static 'webgis/video/titik_skena_admin_poster.jpg' %}?v=1">
+            <source src="{% static 'webgis/video/titik_skena_admin.mp4' %}?v=1" type="video/mp4">
+          </video>
+          <div class="admin-video-scrim"></div>
+          <div class="admin-video-overlay">
+            <span class="av-pill"><span class="av-dot"></span> KOTA JAKARTA SELATAN · PANEL KENDALI ADMIN</span>
+            <div class="av-copy">
+              <h1 class="av-title">Kelola Data Spasial <span class="skena-glow">Titik Skena.</span></h1>
+              <p class="av-sub">Pantau dan perbarui database nyata Coffee Shop &amp; Pos Pemadam Kebakaran untuk wilayah Jakarta Selatan, Pasar Minggu, dan Jati Padang secara real-time.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Top 2 Greeting & Quick Action Cards (Gambar 1 Style) -->
+        <div class="ov-hero-grid">
+          <div class="greet-card">
+            <div class="gc-text">
+              <span class="gc-eyebrow">PUSAT KENDALI DATABASE</span>
+              <h2>Selamat datang, {{ admin_username }}!</h2>
+              <p>Semua perubahan data lokasi di sini langsung tersimpan ke database SQLite dan otomatis tampil di peta publik.</p>
+              <div class="gc-actions">
+                <button type="button" class="btn btn-espresso" id="btnOvAddCoffee">+ Tambah Coffee Shop</button>
+                <button type="button" class="btn btn-fire" id="btnOvAddFire">+ Tambah Pos Damkar</button>
+              </div>
+            </div>
+            <img class="gc-char" src="{% static 'webgis/img/char_admin.jpg' %}" alt="Admin Mascot">
+          </div>
+
+          <div class="quick-banner-card">
+            <div class="qb-text">
+              <span class="qb-eyebrow">AKSI CEPAT &amp; EKSPOR</span>
+              <h3>Kelola Peta &amp; Backup Data</h3>
+              <p>Buka peta interaktif untuk memilih titik koordinat langsung atau unduh salinan data resmi GeoJSON &amp; CSV.</p>
+              <div class="qb-actions">
+                <button type="button" class="btn btn-orange btn-sm" data-goto="page-map">🗺️ Buka Peta Editor</button>
+                <button type="button" class="btn btn-outline btn-sm" data-goto="page-export">📦 Ekspor &amp; Log</button>
+              </div>
+            </div>
+            <img class="qb-char" src="{% static 'webgis/img/char_gis.jpg' %}" alt="GIS Mascot">
+          </div>
+        </div>
+
+        <!-- 4 Wilayah Progress Cards (Gambar 1 "Popular Services" Style) -->
+        <div class="ov-sec-head">
+          <h3>Ringkasan Wilayah Kajian</h3>
+          <button type="button" class="link-btn" data-goto="page-coffee">Kelola Semua Data &rarr;</button>
+        </div>
+
+        <div class="ov-stat-grid">
+          <div class="stat-prog-card clickable" data-quick-jump="kelurahan">
+            <div class="spc-top">
+              <div class="spc-icon warm">📍</div>
+              <div>
+                <div class="spc-title">Kel. Jati Padang</div>
+                <div class="spc-sub" id="ovJpSplit">— Coffee · — Damkar</div>
+              </div>
+            </div>
+            <div class="spc-bottom">
+              <div class="spc-meta"><span>Total Lokasi</span><strong id="ovJpTotal">—</strong></div>
+              <div class="prog-track"><div class="prog-fill p-orange" id="progJp" style="width:28%"></div></div>
+            </div>
+          </div>
+
+          <div class="stat-prog-card clickable" data-quick-jump="kecamatan">
+            <div class="spc-top">
+              <div class="spc-icon amber">🧭</div>
+              <div>
+                <div class="spc-title">Kec. Pasar Minggu</div>
+                <div class="spc-sub" id="ovPmSplit">— Coffee · — Damkar</div>
+              </div>
+            </div>
+            <div class="spc-bottom">
+              <div class="spc-meta"><span>Total Lokasi</span><strong id="ovPmTotal">—</strong></div>
+              <div class="prog-track"><div class="prog-fill p-amber" id="progPm" style="width:45%"></div></div>
+            </div>
+          </div>
+
+          <div class="stat-prog-card clickable" data-quick-jump="kota">
+            <div class="spc-top">
+              <div class="spc-icon espresso">🏙️</div>
+              <div>
+                <div class="spc-title">Kota Jakarta Selatan</div>
+                <div class="spc-sub" id="ovJsSplit">— Coffee · — Damkar</div>
+              </div>
+            </div>
+            <div class="spc-bottom">
+              <div class="spc-meta"><span>Database Aktif</span><strong id="ovJsTotal">—</strong></div>
+              <div class="prog-track"><div class="prog-fill p-espresso" style="width:100%"></div></div>
+            </div>
+          </div>
+
+          <div class="stat-prog-card clickable" data-goto="page-fire">
+            <div class="spc-top">
+              <div class="spc-icon fire">🚒</div>
+              <div>
+                <div class="spc-title">Proteksi Damkar</div>
+                <div class="spc-sub" id="ovPct1500">— ≤ 1.5 km</div>
+              </div>
+            </div>
+            <div class="spc-bottom">
+              <div class="spc-meta"><span>Jarak Rata-rata</span><strong id="ovAvgDist">—</strong></div>
+              <div class="prog-track"><div class="prog-fill p-fire" id="progSp" style="width:100%"></div></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom 2-Column Split (Gambar 1: Shortcuts Grid + Dark Espresso Statistics Card) -->
+        <div class="ov-bottom-grid">
+          <div class="shortcuts-panel">
+            <div class="ov-sec-head" style="margin-bottom:0.9rem;">
+              <h3>Pintasan &amp; Akses Cepat</h3>
+            </div>
+            <div class="shortcut-cards-grid">
+              <button type="button" class="shortcut-pill" data-goto="page-coffee">
+                <span class="sc-left"><span class="sc-ico warm">☕</span> Kelola Coffee Shop</span>
+                <span class="sc-tag orange" id="scCntCoffee">0</span>
+              </button>
+
+              <button type="button" class="shortcut-pill" data-goto="page-fire">
+                <span class="sc-left"><span class="sc-ico fire">🚒</span> Kelola Pos Damkar</span>
+                <span class="sc-tag fire" id="scCntFire">0</span>
+              </button>
+
+              <button type="button" class="shortcut-pill" data-goto="page-map">
+                <span class="sc-left"><span class="sc-ico amber">🗺️</span> Peta Editor Spasial</span>
+                <span class="sc-tag amber">GIS</span>
+              </button>
+
+              <button type="button" class="shortcut-pill" id="btnOvGeoJSON">
+                <span class="sc-left"><span class="sc-ico mint">⬇️</span> Ekspor GeoJSON</span>
+                <span class="sc-tag mint">JSON</span>
+              </button>
+
+              <a class="shortcut-pill" href="{% url 'dashboard' %}">
+                <span class="sc-left"><span class="sc-ico espresso">🌐</span> Dashboard Publik</span>
+                <span class="sc-tag dark">USER</span>
+              </a>
+
+              <a class="shortcut-pill" href="/admin/" target="_blank" rel="noopener">
+                <span class="sc-left"><span class="sc-ico warm">⚙️</span> Django Admin DB</span>
+                <span class="sc-tag orange">DB</span>
+              </a>
+            </div>
+          </div>
+
+          <!-- Dark Espresso Statistics Card (Gambar 1 Dark Donut Card in Dashboard Colors!) -->
+          <div class="dark-stat-card">
+            <div class="dsc-head">
+              <div>
+                <h3>Statistik Database</h3>
+                <span class="dsc-sub">Komposisi lokasi aktif Jakarta Selatan</span>
+              </div>
+              <span class="dsc-live">● LIVE</span>
+            </div>
+            <div class="dsc-body">
+              <div class="dsc-numbers">
+                <div class="dsc-row">
+                  <span>Coffee Shop</span>
+                  <strong id="dscCoffee">—</strong>
+                </div>
+                <div class="dsc-row">
+                  <span>Pos Damkar</span>
+                  <strong id="dscFire">—</strong>
+                </div>
+                <div class="dsc-row">
+                  <span>Rating Maps</span>
+                  <strong id="dscRating">—</strong>
+                </div>
+                <div class="dsc-row">
+                  <span>Total Titik</span>
+                  <strong class="accent" id="dscTotal">—</strong>
+                </div>
+              </div>
+              <div class="dsc-chart-box">
+                <canvas id="adminDistChart"></canvas>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== PAGE 2: KELOLA COFFEE SHOP ==================== -->
+      <section id="page-coffee" class="admin-page">
+        <div class="page-head-card">
+          <div>
+            <span class="ph-eyebrow">MANAJEMEN DATABASE</span>
+            <h2>☕ Kelola Database Coffee Shop</h2>
+            <p>Tambah, ubah, cari, atau hapus data lokasi coffee shop untuk wilayah Jakarta Selatan, Pasar Minggu, dan Jati Padang.</p>
+          </div>
+          <div class="ph-actions">
+            <button type="button" class="btn btn-coffee" id="btnAddCoffee">+ Tambah Coffee Shop</button>
+            <button type="button" class="btn btn-outline" id="btnExportCoffeeCSV">📄 Ekspor CSV</button>
+          </div>
+        </div>
+
+        <div class="white-panel">
+          <div class="crud-toolbar">
+            <div class="chip-row">
+              <button type="button" class="chip" data-level="kota">Kota Jakarta Selatan</button>
+              <button type="button" class="chip" data-level="kecamatan">Kec. Pasar Minggu</button>
+              <button type="button" class="chip active" data-level="kelurahan">Kel. Jati Padang</button>
+            </div>
+            <div class="table-search-box">
+              <span class="ts-ico">🔍</span>
+              <input type="text" id="coffeeTableSearch" placeholder="Cari Coffee Shop di Jati Padang, Pasar Minggu, Jakarta Selatan...">
+              <button type="button" class="ts-clear" id="btnClearCoffeeSearch" title="Hapus pencarian">✕</button>
+            </div>
+          </div>
+
+          <div class="crud-scroll">
+            <table class="portfolio-table">
+              <thead>
+                <tr>
+                  <th>Lokasi Coffee Shop</th>
+                  <th>Wilayah &amp; Kategori</th>
+                  <th>Rating / Koordinat</th>
+                  <th>Aksi CRUD</th>
+                </tr>
+              </thead>
+              <tbody id="coffeeTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== PAGE 3: KELOLA POS DAMKAR ==================== -->
+      <section id="page-fire" class="admin-page">
+        <div class="page-head-card fire-head">
+          <div>
+            <span class="ph-eyebrow fire">DATA RESMI GULKARMAT</span>
+            <h2>🚒 Kelola Database Pos Pemadam Kebakaran</h2>
+            <p>Daftar resmi Kantor Sudin, Kantor Sektor, dan Pos Pemadam Kebakaran Jakarta Selatan (pemadam.jakarta.go.id).</p>
+          </div>
+          <div class="ph-actions">
+            <button type="button" class="btn btn-fire" id="btnAddFire">+ Tambah Pos Damkar</button>
+            <button type="button" class="btn btn-outline" id="btnExportFireCSV">📄 Ekspor CSV</button>
+          </div>
+        </div>
+
+        <div class="white-panel">
+          <div class="crud-toolbar">
+            <div class="chip-row">
+              <button type="button" class="chip" data-level="kota">Kota Jakarta Selatan</button>
+              <button type="button" class="chip" data-level="kecamatan">Kec. Pasar Minggu</button>
+              <button type="button" class="chip active" data-level="kelurahan">Kel. Jati Padang</button>
+            </div>
+            <div class="table-search-box">
+              <span class="ts-ico">🔍</span>
+              <input type="text" id="fireTableSearch" placeholder="Cari Pos Damkar, sektor, alamat...">
+              <button type="button" class="ts-clear" id="btnClearFireSearch" title="Hapus pencarian">✕</button>
+            </div>
+          </div>
+
+          <div class="crud-scroll">
+            <table class="portfolio-table">
+              <thead>
+                <tr>
+                  <th>Pos / Sektor Pemadam</th>
+                  <th>Wilayah &amp; Tipe</th>
+                  <th>Kontak &amp; Koordinat</th>
+                  <th>Aksi CRUD</th>
+                </tr>
+              </thead>
+              <tbody id="fireTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== PAGE 4: PETA EDITOR SPASIAL ==================== -->
+      <section id="page-map" class="admin-page">
+        <div class="page-head-card">
+          <div>
+            <span class="ph-eyebrow">INTERACTIVE GIS EDITOR</span>
+            <h2>🗺️ Peta Editor Spasial</h2>
+            <p>Klik marker pada peta untuk mengedit atau menghapus titik, atau klik tombol tambah untuk memilih koordinat langsung di peta.</p>
+          </div>
+          <div class="ph-actions">
+            <button type="button" class="btn btn-coffee" id="btnMapAddCoffee">+ Coffee Shop</button>
+            <button type="button" class="btn btn-fire" id="btnMapAddFire">+ Pos Damkar</button>
+          </div>
+        </div>
+
+        <div class="white-panel">
+          <div class="crud-toolbar" style="margin-bottom:0.85rem;">
+            <div class="chip-row">
+              <button type="button" class="chip" data-level="kota">Kota Jakarta Selatan</button>
+              <button type="button" class="chip" data-level="kecamatan">Kec. Pasar Minggu</button>
+              <button type="button" class="chip active" data-level="kelurahan">Kel. Jati Padang</button>
+            </div>
+            <span class="tag-soft indigo">Esri Street Map · WGS84</span>
+          </div>
+
+          <div class="admin-map-wrap">
+            <div id="pickBanner" class="pick-banner">
+              <span>📍 Klik lokasi pada peta untuk mengisi Koordinat &amp; Wilayah otomatis</span>
+              <button type="button" class="btn btn-danger btn-sm" id="btnCancelPick">Batal</button>
+            </div>
+            <div id="adminMap"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== PAGE 5: EKSPOR & LOG PEMBARUAN ==================== -->
+      <section id="page-export" class="admin-page">
+        <div class="page-head-card">
+          <div>
+            <span class="ph-eyebrow">BACKUP &amp; RIWAYAT DATABASE</span>
+            <h2>📦 Ekspor Data &amp; Pembaruan Terbaru</h2>
+            <p>Unduh dataset spasial resmi dalam format GeoJSON maupun CSV Excel, serta pantau data yang paling baru diperbarui.</p>
+          </div>
+        </div>
+
+        <div class="export-cards-grid">
+          <div class="export-card">
+            <div class="ec-ico warm">🗺️</div>
+            <h3>Ekspor GeoJSON Lengkap</h3>
+            <p>Seluruh titik Coffee Shop &amp; Pos Damkar lengkap koordinat WGS84 — siap dibuka di QGIS atau ArcGIS.</p>
+            <button type="button" class="btn btn-orange" id="btnPageExportGeoJSON">⬇️ Unduh GeoJSON</button>
+          </div>
+
+          <div class="export-card">
+            <div class="ec-ico amber">☕</div>
+            <h3>Ekspor CSV Coffee Shop</h3>
+            <p>Tabel Excel/CSV seluruh coffee shop Jakarta Selatan, Pasar Minggu, dan Jati Padang beserta rating &amp; jam buka.</p>
+            <button type="button" class="btn btn-coffee" id="btnPageExportCoffeeCSV">📄 Unduh CSV Coffee Shop</button>
+          </div>
+
+          <div class="export-card">
+            <div class="ec-ico fire">🚒</div>
+            <h3>Ekspor CSV Pos Damkar</h3>
+            <p>Tabel resmi seluruh Pos &amp; Sektor Pemadam Kebakaran Sudin Gulkarmat Jakarta Selatan lengkap nomor darurat.</p>
+            <button type="button" class="btn btn-fire" id="btnPageExportFireCSV">📄 Unduh CSV Pos Damkar</button>
+          </div>
+        </div>
+
+        <div class="white-panel" style="margin-top:1.25rem;">
+          <div class="panel-top">
+            <div class="panel-title">Pembaruan Terbaru Database SQLite</div>
+            <button type="button" class="btn btn-outline btn-sm" data-goto="page-map">Lihat di Peta &rarr;</button>
+          </div>
+          <div class="recent-grid" id="recentRecordsStack"></div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+</div>
+
+<!-- ========== MODAL CREATE / EDIT CRUD ========== -->
+<div class="modal-backdrop" id="crudModal">
+  <div class="modal-box">
+    <div class="modal-head">
+      <h3 class="modal-title" id="crudModalTitle">Tambah Data Lokasi</h3>
+      <button type="button" class="modal-close" id="btnCloseCrudModal">✕</button>
+    </div>
+    <form id="crudForm">
+      <div class="modal-body">
+        <input type="hidden" id="formLayer" value="coffeeshop">
+        <input type="hidden" id="formId" value="">
+
+        <div class="form-group">
+          <label class="form-label" for="formNama">Nama Lokasi *</label>
+          <input type="text" id="formNama" class="form-control" required placeholder="Nama Coffee Shop atau Pos Pemadam">
+        </div>
+
+        <div id="coffeeFields" class="form-grid-2">
+          <div class="form-group">
+            <label class="form-label" for="formKategori">Kategori Coffee Shop</label>
+            <select id="formKategori" class="form-control">
+              {% for cat in coffee_categories %}
+              <option value="{{ cat }}">{{ cat }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="formRating">Rating Google Maps (0 - 5)</label>
+            <input type="number" step="0.1" min="0" max="5" id="formRating" class="form-control" placeholder="4.7">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="formUlasan">Jumlah Ulasan</label>
+            <input type="number" min="0" id="formUlasan" class="form-control" placeholder="120">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="formJam">Jam Operasional</label>
+            <input type="text" id="formJam" class="form-control" placeholder="08.00 - 22.00">
+          </div>
+        </div>
+
+        <div id="fireFields" class="form-grid-2" style="display:none;">
+          <div class="form-group">
+            <label class="form-label" for="formTipePos">Tipe Pos Damkar</label>
+            <select id="formTipePos" class="form-control">
+              {% for tp in fire_types %}
+              <option value="{{ tp }}">{{ tp }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="formSektor">Sektor</label>
+            <input type="text" id="formSektor" class="form-control" value="Sektor Pasar Minggu">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="formCallCenter">Call Center</label>
+            <input type="text" id="formCallCenter" class="form-control" value="021-7694519">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="formDarurat">Nomor Darurat</label>
+            <input type="text" id="formDarurat" class="form-control" value="112">
+          </div>
+        </div>
+
+        <div class="coord-box">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.55rem;gap:0.5rem;flex-wrap:wrap;">
+            <span class="form-label" style="color:#c2410c;">📍 Koordinat Geografis (WGS84)</span>
+            <button type="button" class="btn btn-orange btn-sm" id="btnPickOnMap">🗺️ Pilih Titik di Peta</button>
+          </div>
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label class="form-label" for="formLat">Latitude *</label>
+              <input type="number" step="any" id="formLat" class="form-control mono" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="formLng">Longitude *</label>
+              <input type="number" step="any" id="formLng" class="form-control mono" required>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label class="form-label" for="formKecamatan">Kecamatan *</label>
+            <input type="text" id="formKecamatan" class="form-control" value="Pasar Minggu" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="formKelurahan">Kelurahan *</label>
+            <input type="text" id="formKelurahan" class="form-control" value="Jati Padang" required>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="formAlamat">Alamat Lengkap *</label>
+          <textarea id="formAlamat" class="form-control" rows="2" required></textarea>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="formSumber">Sumber Data</label>
+          <input type="text" id="formSumber" class="form-control">
+        </div>
+      </div>
+
+      <div class="modal-foot">
+        <button type="button" class="btn btn-outline" id="btnCancelModal">Batal</button>
+        <button type="submit" class="btn btn-orange">💾 Simpan ke Database</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ========== MODAL KONFIRMASI HAPUS ========== -->
+<div class="modal-backdrop" id="deleteModal">
+  <div class="modal-box" style="max-width:420px;">
+    <div class="modal-head">
+      <h3 class="modal-title">🗑️ Konfirmasi Hapus Data</h3>
+      <button type="button" class="modal-close" id="btnCloseDelete">✕</button>
+    </div>
+    <div class="modal-body">
+      <p style="font-size:0.86rem;color:#5c4334;">
+        Hapus permanen <strong id="deleteName"></strong> dari database SQLite?
+      </p>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn btn-outline" id="btnCancelDelete">Batal</button>
+      <button type="button" class="btn btn-danger" id="btnConfirmDelete">Ya, Hapus</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast-wrap" id="toastWrap"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script src="{% static 'webgis/js/admin_panel.js' %}?v=6"></script>
+</body>
+</html>
