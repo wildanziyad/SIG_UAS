@@ -91,32 +91,47 @@ class WebGISRoleAndCrudTests(TestCase):
         self.assertEqual(r.status_code, 302)
         self.assertIn('/login/', r['Location'])
 
-    def test_dashboard_crud_works_directly(self):
-        # Create directly from dashboard
-        res = self.client.post(
-            '/api/coffeeshops/',
-            data=json.dumps({
-                'nama': 'Kafe Dashboard CRUD',
-                'kategori': 'Kafe Independen',
-                'kecamatan': 'Pasar Minggu',
-                'kelurahan': 'Jati Padang',
-                'alamat': 'Jl. Jati Padang Raya No.12',
-                'rating': 4.7,
-                'latitude': -6.29,
-                'longitude': 106.83,
-            }),
-            content_type='application/json',
+    def test_public_dashboard_is_read_only(self):
+        r = self.client.get('/')
+        self.assertEqual(r.status_code, 200)
+        self.assertNotContains(r, 'btnAddCoffeeHero')
+        self.assertNotContains(r, 'btnAddFireHero')
+        self.assertNotContains(r, 'btnAddCoffeeTable')
+        self.assertNotContains(r, 'btnAddFireTable')
+        self.assertContains(r, 'btnExportGeoJSON')
+        self.assertContains(r, 'btnExportCSV')
+
+    def test_public_write_endpoints_require_admin_login(self):
+        # GET tetap publik (200)
+        self.assertEqual(self.client.get('/api/coffeeshops/').status_code, 200)
+        self.assertEqual(self.client.get('/api/firestations/').status_code, 200)
+        self.assertEqual(self.client.get('/api/umkm-bekasi/').status_code, 200)
+
+        # POST/PUT/DELETE tanpa login wajib ditolak (403)
+        self.assertEqual(
+            self.client.post('/api/coffeeshops/', data=json.dumps({'nama': 'Unauth'}), content_type='application/json').status_code,
+            403,
         )
-        self.assertEqual(res.status_code, 201)
-        pk = res.json()['data']['id']
-        r_upd = self.client.put(
-            f'/api/coffeeshops/{pk}/',
-            data=json.dumps({'nama': 'Kafe Dashboard Edited'}),
-            content_type='application/json',
+        self.assertEqual(
+            self.client.put(f'/api/coffeeshops/{self.coffee.pk}/', data=json.dumps({'nama': 'Unauth'}), content_type='application/json').status_code,
+            403,
         )
-        self.assertEqual(r_upd.status_code, 200)
-        r_del = self.client.delete(f'/api/coffeeshops/{pk}/')
-        self.assertEqual(r_del.status_code, 200)
+        self.assertEqual(
+            self.client.delete(f'/api/coffeeshops/{self.coffee.pk}/').status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.post('/api/firestations/', data=json.dumps({'nama': 'Unauth'}), content_type='application/json').status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.delete(f'/api/firestations/{self.fire.pk}/').status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.post('/api/umkm-bekasi/', data=json.dumps({'nama': 'Unauth'}), content_type='application/json').status_code,
+            403,
+        )
 
     def test_boundaries_only_three_regions(self):
         r = self.client.get('/api/boundaries/')
@@ -167,3 +182,28 @@ class WebGISRoleAndCrudTests(TestCase):
         res_d = self.client.delete(f'/api/coffeeshops/{pk}/')
         self.assertEqual(res_d.status_code, 200)
         self.assertFalse(CoffeeShop.objects.filter(pk=pk).exists())
+
+        # Create/Update/Delete UMKM Bekasi as Admin
+        u_res = self.client.post(
+            '/api/umkm-bekasi/',
+            data=json.dumps({
+                'nama': 'UMKM Bekasi Test',
+                'kecamatan': 'Rawalumbu',
+                'afiliasi_franchise': 'Kopi Kenangan',
+                'range_harga': 'Rp. 15.000 s.d 25.000',
+                'jenis_jalan': 'Jalan lokal',
+                'order_online': 'Ya',
+                'rating': 4.6,
+                'jumlah_ulasan': 50,
+                'latitude': -6.27,
+                'longitude': 107.0,
+            }),
+            content_type='application/json',
+        )
+        self.assertEqual(u_res.status_code, 201)
+        upk = u_res.json()['data']['id']
+        self.assertEqual(
+            self.client.put(f'/api/umkm-bekasi/{upk}/', data=json.dumps({'nama': 'UMKM Bekasi Updated'}), content_type='application/json').status_code,
+            200,
+        )
+        self.assertEqual(self.client.delete(f'/api/umkm-bekasi/{upk}/').status_code, 200)

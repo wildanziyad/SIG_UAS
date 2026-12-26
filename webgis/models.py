@@ -166,3 +166,64 @@ class FireStation(models.Model):
             'catatan': self.catatan,
             'updated_at': self.updated_at.strftime('%Y-%m-%d %H:%M') if self.updated_at else '',
         }
+
+
+class UmkmBekasi(models.Model):
+    KATEGORI_CHOICES = [
+        ('Jaringan / Franchise', 'Jaringan / Franchise'),
+        ('Kafe Independen', 'Kafe Independen'),
+        ('Kedai Kopi Lokal', 'Kedai Kopi Lokal'),
+        ('Specialty / Roastery', 'Specialty / Roastery'),
+    ]
+
+    nama = models.CharField(max_length=200)
+    afiliasi_franchise = models.CharField(max_length=120, blank=True, default='Independen / Lainnya')
+    kategori = models.CharField(max_length=60, choices=KATEGORI_CHOICES, default='Jaringan / Franchise', db_index=True)
+    kota = models.CharField(max_length=100, default='Kota Bekasi', db_index=True)
+    kode_kecamatan = models.CharField(max_length=20, blank=True, default='')
+    kecamatan = models.CharField(max_length=100, db_index=True)
+    kelurahan = models.CharField(max_length=100, blank=True, default='', db_index=True)
+    alamat = models.TextField(blank=True, default='')
+    rating = models.FloatField(null=True, blank=True)
+    jumlah_ulasan = models.IntegerField(default=0)
+    range_harga = models.CharField(max_length=150, blank=True, default='')
+    jenis_jalan = models.CharField(max_length=220, blank=True, default='')
+    order_online = models.CharField(max_length=20, blank=True, default='Ya')
+    sumber_data = models.CharField(max_length=180, default='Survei UMKM Bekasi (Google Form Mahasiswa)')
+    latitude = models.FloatField()
+    longitude = models.FloatField()
+    catatan = models.TextField(blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'UMKM Bekasi'
+        verbose_name_plural = 'Persebaran UMKM Bekasi'
+        ordering = ['kecamatan', 'nama']
+
+    def __str__(self):
+        return f"{self.nama} ({self.kecamatan}, {self.kota})"
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'layer': 'umkm_bekasi',
+            'nama': self.nama,
+            'afiliasi_franchise': self.afiliasi_franchise,
+            'kategori': self.kategori,
+            'kota': self.kota,
+            'kode_kecamatan': self.kode_kecamatan,
+            'kecamatan': self.kecamatan,
+            'kelurahan': self.kelurahan,
+            'alamat': self.alamat,
+            'rating': self.rating,
+            'jumlah_ulasan': self.jumlah_ulasan,
+            'range_harga': self.range_harga,
+            'jenis_jalan': self.jenis_jalan,
+            'order_online': self.order_online,
+            'sumber_data': self.sumber_data,
+            'latitude': self.latitude,
+            'longitude': self.longitude,
+            'catatan': self.catatan,
+            'updated_at': self.updated_at.strftime('%Y-%m-%d %H:%M') if self.updated_at else '',
+        }

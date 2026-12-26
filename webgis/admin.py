@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import RegionBoundary, CoffeeShop, FireStation
+from .models import RegionBoundary, CoffeeShop, FireStation, UmkmBekasi
 
 
 @admin.register(RegionBoundary)
@@ -21,3 +21,10 @@ class FireStationAdmin(admin.ModelAdmin):
     list_display = ('nama', 'tipe_pos', 'sektor', 'kelurahan', 'kecamatan', 'call_center', 'nomor_darurat')
     list_filter = ('tipe_pos', 'sektor', 'kecamatan')
     search_fields = ('nama', 'alamat', 'sektor', 'kelurahan', 'kecamatan')
+
+
+@admin.register(UmkmBekasi)
+class UmkmBekasiAdmin(admin.ModelAdmin):
+    list_display = ('nama', 'afiliasi_franchise', 'kategori', 'kecamatan', 'rating', 'jumlah_ulasan', 'order_online')
+    list_filter = ('kategori', 'afiliasi_franchise', 'kecamatan', 'order_online')
+    search_fields = ('nama', 'afiliasi_franchise', 'kecamatan', 'alamat', 'jenis_jalan')

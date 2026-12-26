@@ -15,9 +15,10 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_http_methods
 
-from .models import CoffeeShop, FireStation, RegionBoundary
+from .models import CoffeeShop, FireStation, RegionBoundary, UmkmBekasi
 
 ALLOWED_KOTA = 'Jakarta Selatan'
+ALLOWED_KOTA_BEKASI = 'Kota Bekasi'
 ALLOWED_KECAMATAN = 'Pasar Minggu'
 ALLOWED_KELURAHAN = 'Jati Padang'
 
@@ -34,6 +35,16 @@ def admin_api_required(view_func):
                 {'error': 'Akses ditolak. Silakan login sebagai Admin terlebih dahulu.'},
                 status=403,
             )
+        return view_func(request, *args, **kwargs)
+    return _wrapped
+
+
+def admin_write_required(view_func):
+    """Izinkan GET untuk publik (read-only), wajibkan login Admin untuk POST/PUT/PATCH/DELETE."""
+    @wraps(view_func)
+    def _wrapped(request, *args, **kwargs):
+        if request.method != 'GET':
+            return admin_api_required(view_func)(request, *args, **kwargs)
         return view_func(request, *args, **kwargs)
     return _wrapped
 
@@ -102,7 +113,7 @@ def detect_region_by_coords(lat, lon):
 
 @ensure_csrf_cookie
 def dashboard_view(request):
-    """Halaman Dashboard Publik (User) — Read-Only, tanpa fitur CRUD/Admin DB."""
+    """Halaman Dashboard Publik (User) — Read-Only (peta interaktif, filter wilayah, grafik, dan ekspor)."""
     context = {
         'coffee_categories': [c[0] for c in CoffeeShop.KATEGORI_CHOICES],
         'fire_types': [t[0] for t in FireStation.TIPE_CHOICES],
@@ -156,72 +167,96 @@ def admin_panel_view(request):
     return render(request, 'webgis/admin_panel.html', context)
 
 
-# ==================== PUBLIC READ-ONLY SPATIAL APIs ====================
+# ==================== PUBLIC SPATIAL APIs ====================
 
 @require_http_methods(['GET'])
 def api_boundaries(request):
-    """Mengembalikan batas wilayah GeoJSON untuk Kota Jakarta Selatan, Kec. Pasar Minggu, dan Kel. Jati Padang."""
-    coffee_by_kec = Counter(CoffeeShop.objects.values_list('kecamatan', flat=True))
-    fire_by_kec = Counter(FireStation.objects.values_list('kecamatan', flat=True))
-    coffee_by_kel = Counter(CoffeeShop.objects.values_list('kelurahan', flat=True))
-    fire_by_kel = Counter(FireStation.objects.values_list('kelurahan', flat=True))
+    """Mengembalikan batas wilayah GeoJSON untuk Kota terpilih (default: Jakarta Selatan, 10 Kec, 65 Kel; atau Kota Bekasi, 11 Kec) beserta regions_tree dinamis."""
+    kota_param = (request.GET.get('kota') or '').strip()
+    is_bekasi = kota_param.lower() in ('kota bekasi', 'bekasi')
+    active_kota = ALLOWED_KOTA_BEKASI if is_bekasi else ALLOWED_KOTA
+
+    if is_bekasi:
+        item_by_kec = Counter(UmkmBekasi.objects.values_list('kecamatan', flat=True))
+        fire_by_kec = Counter()
+        item_by_kel = Counter()
+        fire_by_kel = Counter()
+    else:
+        item_by_kec = Counter(CoffeeShop.objects.values_list('kecamatan', flat=True))
+        fire_by_kec = Counter(FireStation.objects.values_list('kecamatan', flat=True))
+        item_by_kel = Counter(CoffeeShop.objects.values_list('kelurahan', flat=True))
+        fire_by_kel = Counter(FireStation.objects.values_list('kelurahan', flat=True))
 
     kota_feats = []
     kec_feats = []
     kel_feats = []
+    regions_tree = {}
 
-    # Hanya 3 batas wilayah kajian: Kota Jakarta Selatan, Kecamatan Pasar Minggu, Kelurahan Jati Padang
-    for b in RegionBoundary.objects.filter(
-        Q(level='kota', name__iexact=ALLOWED_KOTA)
-        | Q(level='kecamatan', name__iexact=ALLOWED_KECAMATAN)
-        | Q(level='kelurahan', name__iexact=ALLOWED_KELURAHAN)
-    ):
+    for b in RegionBoundary.objects.filter(kota__iexact=active_kota).order_by('level', 'parent_kecamatan', 'name'):
         if b.level == 'kota':
-            c_cnt = CoffeeShop.objects.filter(kota__iexact=ALLOWED_KOTA).count()
-            f_cnt = FireStation.objects.filter(kota__iexact=ALLOWED_KOTA).count()
+            c_cnt = UmkmBekasi.objects.count() if is_bekasi else CoffeeShop.objects.filter(kota__iexact=b.name).count()
+            f_cnt = 0 if is_bekasi else FireStation.objects.filter(kota__iexact=b.name).count()
             kota_feats.append(b.to_geojson_feature({
                 'coffee_count': c_cnt,
                 'fire_count': f_cnt,
                 'total_count': c_cnt + f_cnt,
             }))
         elif b.level == 'kecamatan':
-            c_cnt = coffee_by_kec.get(b.name, 0)
+            c_cnt = item_by_kec.get(b.name, 0)
             f_cnt = fire_by_kec.get(b.name, 0)
             kec_feats.append(b.to_geojson_feature({
                 'coffee_count': c_cnt,
                 'fire_count': f_cnt,
                 'total_count': c_cnt + f_cnt,
             }))
+            regions_tree.setdefault(b.name, [])
         elif b.level == 'kelurahan':
-            c_cnt = coffee_by_kel.get(b.name, 0)
+            c_cnt = item_by_kel.get(b.name, 0)
             f_cnt = fire_by_kel.get(b.name, 0)
             kel_feats.append(b.to_geojson_feature({
                 'coffee_count': c_cnt,
                 'fire_count': f_cnt,
                 'total_count': c_cnt + f_cnt,
             }))
+            parent_kec = b.parent_kecamatan or ''
+            if parent_kec:
+                regions_tree.setdefault(parent_kec, []).append({
+                    'name': b.name,
+                    'coffee_count': c_cnt,
+                    'fire_count': f_cnt,
+                    'total_count': c_cnt + f_cnt,
+                    'is_focus': (not is_bekasi) and (b.name == ALLOWED_KELURAHAN),
+                })
 
-    regions_tree = {
-        ALLOWED_KECAMATAN: [
-            {
-                'name': ALLOWED_KELURAHAN,
-                'coffee_count': coffee_by_kel.get(ALLOWED_KELURAHAN, 0),
-                'fire_count': fire_by_kel.get(ALLOWED_KELURAHAN, 0),
-            }
-        ]
-    }
+    # Urutkan kelurahan secara alfabetis di tiap kecamatan
+    for kec_name in list(regions_tree.keys()):
+        regions_tree[kec_name].sort(key=lambda item: item['name'])
+
+    regions_tree = dict(sorted(regions_tree.items(), key=lambda kv: kv[0]))
 
     return JsonResponse({
+        'active_kota': active_kota,
+        'available_cities': [
+            {'value': ALLOWED_KOTA, 'label': 'Kota Jakarta Selatan'},
+            {'value': ALLOWED_KOTA_BEKASI, 'label': 'Kota Bekasi (UMKM)'},
+        ],
         'kota': {'type': 'FeatureCollection', 'features': kota_feats},
         'kecamatan': {'type': 'FeatureCollection', 'features': kec_feats},
         'kelurahan': {'type': 'FeatureCollection', 'features': kel_feats},
         'regions_tree': regions_tree,
+        'focus': {
+            'kota': active_kota,
+            'kecamatan': '' if is_bekasi else ALLOWED_KECAMATAN,
+            'kelurahan': '' if is_bekasi else ALLOWED_KELURAHAN,
+        },
     })
 
 
 @require_http_methods(['GET'])
 def api_dashboard_data(request):
-    # Scope wilayah: Kota Jakarta Selatan -> Kecamatan Pasar Minggu -> Kelurahan Jati Padang
+    # Scope wilayah: mendukung Kota Jakarta Selatan (default) & Kota Bekasi (UMKM)
+    kota_param = (request.GET.get('kota') or '').strip()
+    is_bekasi = kota_param.lower() in ('kota bekasi', 'bekasi')
     level = request.GET.get('level', '').strip().lower()  # optional: kota | kecamatan | kelurahan
     kec = request.GET.get('kecamatan', '').strip()
     kel = request.GET.get('kelurahan', '').strip()
@@ -229,15 +264,97 @@ def api_dashboard_data(request):
     tipe_pos = request.GET.get('tipe_pos', '').strip()
     q = request.GET.get('q', '').strip()
 
-    if level == 'kelurahan':
-        kec = ALLOWED_KECAMATAN
-        kel = ALLOWED_KELURAHAN
-    elif level == 'kecamatan':
-        kec = ALLOWED_KECAMATAN
-        kel = ''
-    elif level == 'kota':
-        kec = ''
-        kel = ''
+    if is_bekasi:
+        umkm_qs = UmkmBekasi.objects.all()
+        if kec:
+            umkm_qs = umkm_qs.filter(kecamatan__iexact=kec)
+        if kategori:
+            umkm_qs = umkm_qs.filter(kategori__iexact=kategori)
+        if q:
+            umkm_qs = umkm_qs.filter(
+                Q(nama__icontains=q)
+                | Q(afiliasi_franchise__icontains=q)
+                | Q(kecamatan__icontains=q)
+                | Q(range_harga__icontains=q)
+                | Q(jenis_jalan__icontains=q)
+            )
+
+        filtered_umkm = list(umkm_qs)
+        all_umkm = list(UmkmBekasi.objects.all())
+
+        umkm_features = []
+        for u in filtered_umkm:
+            props = u.to_dict()
+            props['nearest_fire'] = None
+            umkm_features.append({
+                'type': 'Feature',
+                'geometry': {'type': 'Point', 'coordinates': [u.longitude, u.latitude]},
+                'properties': props,
+            })
+
+        rated = [u.rating for u in filtered_umkm if u.rating is not None]
+        avg_rating = round(sum(rated) / len(rated), 2) if rated else None
+        order_online_cnt = sum(1 for u in filtered_umkm if (u.order_online or '').lower() == 'ya')
+        franchise_cnt = sum(1 for u in filtered_umkm if u.kategori == 'Jaringan / Franchise')
+
+        by_kec_counter = Counter(u.kecamatan for u in all_umkm)
+        by_region = [
+            {'name': name, 'coffee_count': cnt, 'fire_count': 0}
+            for name, cnt in sorted(by_kec_counter.items(), key=lambda x: -x[1])
+        ]
+        by_cat = dict(Counter(u.kategori for u in filtered_umkm))
+        by_franchise = dict(Counter(u.afiliasi_franchise for u in filtered_umkm).most_common(6))
+        recent_umkm = [u.to_dict() for u in UmkmBekasi.objects.order_by('-updated_at')[:4]]
+
+        return JsonResponse({
+            'coffeeshops': {'type': 'FeatureCollection', 'features': umkm_features},
+            'umkm_bekasi': {'type': 'FeatureCollection', 'features': umkm_features},
+            'firestations': {'type': 'FeatureCollection', 'features': []},
+            'active_region': {
+                'level': 'kecamatan' if kec else 'kota',
+                'kota': ALLOWED_KOTA_BEKASI,
+                'kecamatan': kec,
+                'kelurahan': '',
+            },
+            'analytics': {
+                'kpi': {
+                    'total_coffee': len(filtered_umkm),
+                    'total_fire': 0,
+                    'avg_rating': avg_rating,
+                    'rated_count': len(rated),
+                    'avg_nearest_km': 0,
+                    'pct_within_3km': 0,
+                    'pct_within_1500m': 0,
+                    'order_online_count': order_online_cnt,
+                    'franchise_count': franchise_cnt,
+                    'kota_coffee': len(all_umkm),
+                    'kota_fire': 0,
+                    'pasarminggu_coffee': 0,
+                    'pasarminggu_fire': 0,
+                    'jatipadang_coffee': 0,
+                    'jatipadang_fire': 0,
+                    'bekasi_total': len(all_umkm),
+                },
+                'by_region': by_region,
+                'coffee_by_category': by_cat,
+                'fire_by_type': {},
+                'distance_buckets': by_franchise,
+                'recent_coffee': recent_umkm,
+                'recent_fire': [],
+            },
+        })
+
+    # Hanya gunakan default focus dari parameter level jika kecamatan/kelurahan tidak dikirim eksplisit
+    if not kec and not kel:
+        if level == 'kelurahan':
+            kec = ALLOWED_KECAMATAN
+            kel = ALLOWED_KELURAHAN
+        elif level == 'kecamatan':
+            kec = ALLOWED_KECAMATAN
+            kel = ''
+        elif level == 'kota':
+            kec = ''
+            kel = ''
 
     # Default data scope: Kota Jakarta Selatan (atau filter Kec. Pasar Minggu / Kel. Jati Padang)
     coffee_qs = CoffeeShop.objects.filter(kota__iexact=ALLOWED_KOTA)
@@ -363,6 +480,18 @@ def api_dashboard_data(request):
         {'name': 'Kec. Pasar Minggu', 'coffee_count': pm_coffee, 'fire_count': pm_fire},
         {'name': 'Kel. Jati Padang', 'coffee_count': jp_coffee, 'fire_count': jp_fire},
     ]
+    if kec and kec.lower() != ALLOWED_KECAMATAN.lower():
+        by_region.append({
+            'name': f'Kec. {kec}',
+            'coffee_count': CoffeeShop.objects.filter(kota__iexact=ALLOWED_KOTA, kecamatan__iexact=kec).count(),
+            'fire_count': FireStation.objects.filter(kota__iexact=ALLOWED_KOTA, kecamatan__iexact=kec).count(),
+        })
+    if kel and kel.lower() != ALLOWED_KELURAHAN.lower():
+        by_region.append({
+            'name': f'Kel. {kel}',
+            'coffee_count': CoffeeShop.objects.filter(kota__iexact=ALLOWED_KOTA, kelurahan__iexact=kel).count(),
+            'fire_count': FireStation.objects.filter(kota__iexact=ALLOWED_KOTA, kelurahan__iexact=kel).count(),
+        })
 
     coffee_by_cat = dict(Counter(c.kategori for c in filtered_coffees))
     fire_by_type = dict(Counter(f.tipe_pos for f in filtered_fires))
@@ -373,6 +502,12 @@ def api_dashboard_data(request):
     return JsonResponse({
         'coffeeshops': {'type': 'FeatureCollection', 'features': coffee_features},
         'firestations': {'type': 'FeatureCollection', 'features': fire_features},
+        'active_region': {
+            'level': 'kelurahan' if kel else ('kecamatan' if kec else 'kota'),
+            'kota': ALLOWED_KOTA,
+            'kecamatan': kec,
+            'kelurahan': kel,
+        },
         'analytics': {
             'kpi': {
                 'total_coffee': len(filtered_coffees),
@@ -388,6 +523,7 @@ def api_dashboard_data(request):
                 'pasarminggu_fire': pm_fire,
                 'jatipadang_coffee': jp_coffee,
                 'jatipadang_fire': jp_fire,
+                'bekasi_total': UmkmBekasi.objects.count(),
             },
             'by_region': by_region,
             'coffee_by_category': coffee_by_cat,
@@ -433,9 +569,10 @@ def _validate_coords(data):
         return None, None, 'Latitude dan Longitude wajib berupa angka desimal valid.'
 
 
-# ==================== CRUD API: COFFEE SHOP (BERFUNGSI DI DASHBOARD & ADMIN) ====================
+# ==================== CRUD API: COFFEE SHOP (GET PUBLIK, WRITE KHUSUS ADMIN) ====================
 
 @require_http_methods(['GET', 'POST'])
+@admin_write_required
 def api_coffeeshop_list_create(request):
     if request.method == 'GET':
         rows = [c.to_dict() for c in CoffeeShop.objects.all()]
@@ -488,6 +625,7 @@ def api_coffeeshop_list_create(request):
 
 
 @require_http_methods(['GET', 'PUT', 'PATCH', 'DELETE'])
+@admin_write_required
 def api_coffeeshop_detail(request, pk):
     obj = get_object_or_404(CoffeeShop, pk=pk)
 
@@ -546,9 +684,10 @@ def api_coffeeshop_detail(request, pk):
     return JsonResponse({'message': 'Data Coffee Shop berhasil diperbarui.', 'data': obj.to_dict()})
 
 
-# ==================== CRUD API: POS PEMADAM KEBAKARAN (BERFUNGSI DI DASHBOARD & ADMIN) ====================
+# ==================== CRUD API: POS PEMADAM KEBAKARAN (GET PUBLIK, WRITE KHUSUS ADMIN) ====================
 
 @require_http_methods(['GET', 'POST'])
+@admin_write_required
 def api_firestation_list_create(request):
     if request.method == 'GET':
         rows = [f.to_dict() for f in FireStation.objects.all()]
@@ -591,6 +730,7 @@ def api_firestation_list_create(request):
 
 
 @require_http_methods(['GET', 'PUT', 'PATCH', 'DELETE'])
+@admin_write_required
 def api_firestation_detail(request, pk):
     obj = get_object_or_404(FireStation, pk=pk)
 
@@ -634,15 +774,151 @@ def api_firestation_detail(request, pk):
     return JsonResponse({'message': 'Data Pos Pemadam Kebakaran berhasil diperbarui.', 'data': obj.to_dict()})
 
 
+# ==================== CRUD API: UMKM BEKASI (GET PUBLIK, WRITE KHUSUS ADMIN) ====================
+
+@require_http_methods(['GET', 'POST'])
+@admin_write_required
+def api_umkm_list_create(request):
+    if request.method == 'GET':
+        rows = [u.to_dict() for u in UmkmBekasi.objects.all()]
+        return JsonResponse({'count': len(rows), 'results': rows})
+
+    data = _parse_json_body(request)
+    if not data:
+        return JsonResponse({'error': 'Payload JSON tidak valid.'}, status=400)
+
+    nama = (data.get('nama') or '').strip()
+    if not nama:
+        return JsonResponse({'error': 'Nama UMKM wajib diisi.'}, status=400)
+
+    lat, lng, err = _validate_coords(data)
+    if err:
+        return JsonResponse({'error': err}, status=400)
+
+    kec = (data.get('kecamatan') or 'Bekasi Selatan').strip()
+    rating = data.get('rating')
+    try:
+        rating_val = round(float(rating), 1) if rating not in (None, '') else None
+        if rating_val is not None and not (0.0 <= rating_val <= 5.0):
+            return JsonResponse({'error': 'Rating harus antara 0.0 hingga 5.0.'}, status=400)
+    except ValueError:
+        return JsonResponse({'error': 'Format rating tidak valid.'}, status=400)
+
+    try:
+        ulasan_val = int(data.get('jumlah_ulasan') or 0)
+    except ValueError:
+        ulasan_val = 0
+
+    obj = UmkmBekasi.objects.create(
+        nama=nama,
+        afiliasi_franchise=(data.get('afiliasi_franchise') or 'Independen / Lainnya').strip(),
+        kategori=(data.get('kategori') or 'Kafe Independen').strip(),
+        kota=ALLOWED_KOTA_BEKASI,
+        kecamatan=kec,
+        kelurahan=(data.get('kelurahan') or '').strip(),
+        alamat=(data.get('alamat') or f'Kec. {kec}, {ALLOWED_KOTA_BEKASI}, Jawa Barat').strip(),
+        rating=rating_val,
+        jumlah_ulasan=max(0, ulasan_val),
+        range_harga=(data.get('range_harga') or '').strip(),
+        jenis_jalan=(data.get('jenis_jalan') or '').strip(),
+        order_online=(data.get('order_online') or 'Ya').strip(),
+        sumber_data=(data.get('sumber_data') or 'Input Dashboard UMKM Bekasi').strip(),
+        latitude=lat,
+        longitude=lng,
+        catatan=(data.get('catatan') or '').strip(),
+    )
+    return JsonResponse({'message': 'Data UMKM Bekasi berhasil ditambahkan.', 'data': obj.to_dict()}, status=201)
+
+
+@require_http_methods(['GET', 'PUT', 'PATCH', 'DELETE'])
+@admin_write_required
+def api_umkm_detail(request, pk):
+    obj = get_object_or_404(UmkmBekasi, pk=pk)
+
+    if request.method == 'GET':
+        return JsonResponse({'data': obj.to_dict()})
+
+    if request.method == 'DELETE':
+        nama = obj.nama
+        obj.delete()
+        return JsonResponse({'message': f'UMKM Bekasi "{nama}" berhasil dihapus.'})
+
+    data = _parse_json_body(request)
+    if not data:
+        return JsonResponse({'error': 'Payload JSON tidak valid.'}, status=400)
+
+    if 'nama' in data:
+        nama = (data.get('nama') or '').strip()
+        if not nama:
+            return JsonResponse({'error': 'Nama UMKM wajib diisi.'}, status=400)
+        obj.nama = nama
+
+    if 'latitude' in data or 'longitude' in data:
+        lat, lng, err = _validate_coords({
+            'latitude': data.get('latitude', obj.latitude),
+            'longitude': data.get('longitude', obj.longitude),
+        })
+        if err:
+            return JsonResponse({'error': err}, status=400)
+        obj.latitude = lat
+        obj.longitude = lng
+
+    for field in (
+        'afiliasi_franchise', 'kategori', 'kecamatan', 'kelurahan', 'alamat',
+        'range_harga', 'jenis_jalan', 'order_online', 'sumber_data', 'catatan',
+    ):
+        if field in data and data[field] is not None:
+            setattr(obj, field, str(data[field]).strip())
+
+    if 'rating' in data:
+        r = data.get('rating')
+        if r in (None, ''):
+            obj.rating = None
+        else:
+            try:
+                rv = round(float(r), 1)
+                if not (0.0 <= rv <= 5.0):
+                    return JsonResponse({'error': 'Rating harus antara 0.0 hingga 5.0.'}, status=400)
+                obj.rating = rv
+            except ValueError:
+                return JsonResponse({'error': 'Format rating tidak valid.'}, status=400)
+
+    if 'jumlah_ulasan' in data:
+        try:
+            obj.jumlah_ulasan = max(0, int(data.get('jumlah_ulasan') or 0))
+        except ValueError:
+            pass
+
+    obj.save()
+    return JsonResponse({'message': 'Data UMKM Bekasi berhasil diperbarui.', 'data': obj.to_dict()})
+
+
 # ==================== EXPORT GEOJSON & CSV ====================
 
 @require_http_methods(['GET'])
 def api_export_geojson(request):
     layer = request.GET.get('layer', 'all')
+    kota_param = (request.GET.get('kota') or '').strip()
+    is_bekasi = kota_param.lower() in ('kota bekasi', 'bekasi') or layer == 'umkm_bekasi'
     kec = request.GET.get('kecamatan', '').strip()
     kel = request.GET.get('kelurahan', '').strip()
 
     features = []
+    if is_bekasi:
+        qs = UmkmBekasi.objects.all()
+        if kec:
+            qs = qs.filter(kecamatan__iexact=kec)
+        for u in qs:
+            features.append({
+                'type': 'Feature',
+                'geometry': {'type': 'Point', 'coordinates': [u.longitude, u.latitude]},
+                'properties': u.to_dict(),
+            })
+        fc = {'type': 'FeatureCollection', 'features': features}
+        resp = HttpResponse(json.dumps(fc, ensure_ascii=False, indent=2), content_type='application/geo+json; charset=utf-8')
+        resp['Content-Disposition'] = 'attachment; filename="webgis_umkm_bekasi.geojson"'
+        return resp
+
     if layer in ('all', 'coffeeshop'):
         qs = CoffeeShop.objects.filter(kota__iexact=ALLOWED_KOTA)
         if kec:
@@ -678,13 +954,25 @@ def api_export_geojson(request):
 @require_http_methods(['GET'])
 def api_export_csv(request):
     layer = request.GET.get('layer', 'coffeeshop')
+    kota_param = (request.GET.get('kota') or '').strip()
+    is_bekasi = kota_param.lower() in ('kota bekasi', 'bekasi') or layer == 'umkm_bekasi'
     kec = request.GET.get('kecamatan', '').strip()
     kel = request.GET.get('kelurahan', '').strip()
 
     resp = HttpResponse(content_type='text/csv; charset=utf-8')
-    resp['Content-Disposition'] = f'attachment; filename="webgis_jaksel_{layer}.csv"'
+    filename = 'webgis_umkm_bekasi.csv' if is_bekasi else f'webgis_jaksel_{layer}.csv'
+    resp['Content-Disposition'] = f'attachment; filename="{filename}"'
     resp.write('\ufeff')
     writer = csv.writer(resp)
+
+    if is_bekasi:
+        writer.writerow(['ID', 'Nama UMKM', 'Afiliasi Franchise', 'Kategori', 'Kota', 'Kecamatan', 'Alamat', 'Rating', 'Jumlah Ulasan', 'Range Harga', 'Jenis Jalan', 'Order Online', 'Latitude', 'Longitude', 'Sumber Data'])
+        qs = UmkmBekasi.objects.all()
+        if kec:
+            qs = qs.filter(kecamatan__iexact=kec)
+        for u in qs:
+            writer.writerow([u.id, u.nama, u.afiliasi_franchise, u.kategori, u.kota, u.kecamatan, u.alamat, u.rating or '', u.jumlah_ulasan, u.range_harga, u.jenis_jalan, u.order_online, u.latitude, u.longitude, u.sumber_data])
+        return resp
 
     if layer == 'firestation':
         writer.writerow(['ID', 'Nama Pos', 'Tipe Pos', 'Sektor', 'Kota', 'Kecamatan', 'Kelurahan', 'Alamat', 'Call Center', 'Darurat', 'Jam Operasional', 'Latitude', 'Longitude', 'Sumber Data'])

@@ -118,8 +118,6 @@
           <option value="kecamatan">Kecamatan Pasar Minggu</option>
           <option value="kota">Kota Jakarta Selatan</option>
         </select>
-        <button class="btn btn-coffee" id="btnAddCoffeeHero">+ Tambah Coffee Shop</button>
-        <button class="btn btn-fire" id="btnAddFireHero">+ Tambah Pos Damkar</button>
         <button class="btn btn-vivid" id="btnExportGeoJSON">⬇️ Ekspor GeoJSON</button>
       </div>
     </section>
@@ -229,7 +227,17 @@
           </div>
 
           <div class="filter-inline">
-            <input type="text" id="filterSearch" class="input-pill" style="width:235px" placeholder="🔍 Cari kafe, pos, jalan...">
+            <select id="filterKota" class="input-pill" aria-label="Pilih Kota" style="font-weight:700;">
+              <option value="Jakarta Selatan" selected>🏙️ Kota Jakarta Selatan</option>
+              <option value="Kota Bekasi">☕ Kota Bekasi (UMKM)</option>
+            </select>
+            <select id="filterKecamatan" class="input-pill" aria-label="Pilih Kecamatan">
+              <option value="">Semua Kecamatan (10)</option>
+            </select>
+            <select id="filterKelurahan" class="input-pill" aria-label="Pilih Kelurahan">
+              <option value="">Semua Kelurahan</option>
+            </select>
+            <input type="text" id="filterSearch" class="input-pill" style="width:210px" placeholder="🔍 Cari kafe, pos, jalan...">
             <select id="filterKategori" class="input-pill" aria-label="Kategori Coffee Shop">
               <option value="">Semua Kategori Coffee</option>
               {% for cat in coffee_categories %}
@@ -311,11 +319,11 @@
           </div>
           <div class="chart-stack">
             <div>
-              <div style="font-size:0.9rem;font-weight:700;color:#475569;margin-bottom:0.45rem;">Perbandingan 3 Tingkat Wilayah</div>
+              <div id="chartRegionTitle" style="font-size:0.9rem;font-weight:700;color:#475569;margin-bottom:0.45rem;">Perbandingan 3 Tingkat Wilayah</div>
               <div class="chart-box-sm"><canvas id="chartRegion"></canvas></div>
             </div>
             <div>
-              <div style="font-size:0.9rem;font-weight:700;color:#475569;margin-bottom:0.45rem;">Jarak Coffee Shop ke Pos Damkar Terdekat</div>
+              <div id="chartDistanceTitle" style="font-size:0.9rem;font-weight:700;color:#475569;margin-bottom:0.45rem;">Jarak Coffee Shop ke Pos Damkar Terdekat</div>
               <div class="chart-box-sm" style="height:185px;"><canvas id="chartDistance"></canvas></div>
             </div>
           </div>
@@ -363,8 +371,6 @@
           </div>
           <div style="display:flex;gap:0.6rem;align-items:center;flex-wrap:wrap;">
             <input type="text" id="fullTableSearch" class="input-pill" style="width:250px" placeholder="🔍 Filter nama / alamat / kelurahan...">
-            <button class="btn btn-coffee btn-sm" id="btnAddCoffeeTable">+ Coffee Shop</button>
-            <button class="btn btn-fire btn-sm" id="btnAddFireTable">+ Pos Damkar</button>
             <button class="btn btn-soft btn-sm" id="btnExportCSV">⬇️ Ekspor CSV</button>
           </div>
         </div>
@@ -553,6 +559,28 @@
           </div>
         </div>
 
+        <div id="umkmFields" class="form-grid-2" style="display:none;">
+          <div class="form-group">
+            <label class="form-label" for="formFranchise">Afiliasi Franchise</label>
+            <input type="text" id="formFranchise" class="form-control" placeholder="Contoh: Kopi Kenangan / Independen">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="formHarga">Range Harga</label>
+            <input type="text" id="formHarga" class="form-control" placeholder="Rp. 15.000 s.d 25.000">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="formJenisJalan">Jenis Jalan</label>
+            <input type="text" id="formJenisJalan" class="form-control" placeholder="Jalan Raya Utama / Lokal">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="formOrderOnline">Bisa Order Online</label>
+            <select id="formOrderOnline" class="form-control">
+              <option value="Ya">Ya</option>
+              <option value="Tidak">Tidak</option>
+            </select>
+          </div>
+        </div>
+
         <div id="fireFields" class="form-grid-2" style="display:none;">
           <div class="form-group">
             <label class="form-label" for="formTipePos">Tipe Pos Damkar</label>
@@ -719,6 +747,6 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
-<script src="{% static 'webgis/js/dashboard.js' %}?v=19"></script>
+<script src="{% static 'webgis/js/dashboard.js' %}?v=23"></script>
 </body>
 </html>

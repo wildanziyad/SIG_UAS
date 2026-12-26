@@ -1,14 +1,21 @@
 /* =====================================================================
    Public User Dashboard Script (Read-Only WebGIS)
-   Wilayah: Kota Jakarta Selatan · Kecamatan Pasar Minggu · Kelurahan Jati Padang
+   Wilayah: Kota Jakarta Selatan (10 Kecamatan, 65 Kelurahan) & Kota Bekasi (11 Kecamatan UMKM)
+   Sorotan Default: Kecamatan Pasar Minggu · Kelurahan Jati Padang
    ===================================================================== */
 (function () {
   'use strict';
 
+  const DEFAULT_KECAMATAN = 'Pasar Minggu';
+  const DEFAULT_KELURAHAN = 'Jati Padang';
+
   const state = {
     boundaries: null,
     data: null,
-    level: 'kelurahan',   // Default: Kelurahan Jati Padang
+    kota: 'Jakarta Selatan',
+    level: 'kelurahan',          // Default: Kelurahan Jati Padang
+    kecamatan: DEFAULT_KECAMATAN,
+    kelurahan: DEFAULT_KELURAHAN,
     q: '',
     kategori: '',
     tipe_pos: '',
@@ -18,6 +25,10 @@
     pickingCoords: false,
     deleteTarget: null,
   };
+
+  function isBekasi() {
+    return state.kota === 'Kota Bekasi';
+  }
 
   let map, basemaps;
   let boundaryGroup, choroGroup, bufferGroup, nearestGroup, coffeeGroup, fireGroup;
@@ -108,14 +119,94 @@
   }
 
   async function loadBoundaries() {
-    const res = await fetch('/api/boundaries/');
+    const res = await fetch('/api/boundaries/?kota=' + encodeURIComponent(state.kota));
     state.boundaries = await res.json();
+    populateKecamatanOptions();
+    populateKelurahanOptions(state.kecamatan);
+    syncRegionControls();
+  }
+
+  function populateKecamatanOptions() {
+    const sel = document.getElementById('filterKecamatan');
+    if (!sel || !state.boundaries || !state.boundaries.regions_tree) return;
+    const names = Object.keys(state.boundaries.regions_tree).sort((a, b) => a.localeCompare(b, 'id'));
+    sel.innerHTML = `<option value="">Semua Kecamatan (${names.length})</option>` +
+      names.map((n) => `<option value="${esc(n)}">Kec. ${esc(n)}</option>`).join('');
+    sel.value = state.kecamatan || '';
+  }
+
+  function populateKelurahanOptions(kecName) {
+    const sel = document.getElementById('filterKelurahan');
+    if (!sel || !state.boundaries || !state.boundaries.regions_tree) return;
+    const tree = state.boundaries.regions_tree;
+    if (!kecName || !tree[kecName]) {
+      const totalKel = Object.values(tree).reduce((sum, list) => sum + list.length, 0);
+      sel.innerHTML = `<option value="">Semua Kelurahan${kecName ? '' : ` (${totalKel})`}</option>`;
+      sel.value = '';
+      sel.disabled = !kecName;
+      return;
+    }
+    const list = tree[kecName];
+    sel.disabled = false;
+    sel.innerHTML = `<option value="">Semua Kelurahan (${list.length})</option>` +
+      list.map((item) => {
+        const cnt = (item.coffee_count || 0) + (item.fire_count || 0);
+        const suffix = cnt > 0 ? ` (${cnt})` : '';
+        return `<option value="${esc(item.name)}">Kel. ${esc(item.name)}${suffix}</option>`;
+      }).join('');
+    sel.value = state.kelurahan || '';
+  }
+
+  function syncRegionControls() {
+    const kotaSel = document.getElementById('filterKota');
+    const kecSel = document.getElementById('filterKecamatan');
+    const kelSel = document.getElementById('filterKelurahan');
+    if (kotaSel) kotaSel.value = state.kota;
+    if (kecSel) kecSel.value = state.kecamatan || '';
+    if (kelSel) {
+      kelSel.value = state.kelurahan || '';
+      kelSel.style.display = isBekasi() ? 'none' : '';
+    }
+
+    const tipePosSel = document.getElementById('filterTipePos');
+    if (tipePosSel) tipePosSel.style.display = isBekasi() ? 'none' : '';
+    const regionTabs = document.querySelector('.region-tabs');
+    if (regionTabs) regionTabs.style.display = isBekasi() ? 'none' : '';
+
+    const addFireHero = document.getElementById('btnAddFireHero');
+    const addFireTbl = document.getElementById('btnAddFireTable');
+    if (addFireHero) addFireHero.style.display = isBekasi() ? 'none' : '';
+    if (addFireTbl) addFireTbl.style.display = isBekasi() ? 'none' : '';
+    const miniTabFire = document.getElementById('miniTabFire');
+    const fullTabFire = document.getElementById('fullTabFire');
+    if (miniTabFire) miniTabFire.style.display = isBekasi() ? 'none' : '';
+    if (fullTabFire) fullTabFire.style.display = isBekasi() ? 'none' : '';
+
+    const heroSel = document.getElementById('heroRegionSelect');
+    const isDefaultKota = !isBekasi() && !state.kecamatan && !state.kelurahan;
+    const isDefaultKec = !isBekasi() && state.kecamatan === DEFAULT_KECAMATAN && !state.kelurahan;
+    const isDefaultKel = !isBekasi() && state.kecamatan === DEFAULT_KECAMATAN && state.kelurahan === DEFAULT_KELURAHAN;
+    if (heroSel) {
+      heroSel.style.display = isBekasi() ? 'none' : '';
+      if (isDefaultKota) heroSel.value = 'kota';
+      else if (isDefaultKec) heroSel.value = 'kecamatan';
+      else if (isDefaultKel) heroSel.value = 'kelurahan';
+    }
+    document.querySelectorAll('.region-tab-btn').forEach((b) => {
+      const lvl = b.dataset.level;
+      const active = (lvl === 'kota' && isDefaultKota) ||
+        (lvl === 'kecamatan' && isDefaultKec) ||
+        (lvl === 'kelurahan' && isDefaultKel);
+      b.classList.toggle('active', active);
+    });
   }
 
   async function loadData(shouldZoom = false) {
-    const params = new URLSearchParams({ level: state.level });
+    const params = new URLSearchParams({ kota: state.kota, level: state.level });
+    if (state.kecamatan) params.set('kecamatan', state.kecamatan);
+    if (!isBekasi() && state.kelurahan) params.set('kelurahan', state.kelurahan);
     if (state.kategori) params.set('kategori', state.kategori);
-    if (state.tipe_pos) params.set('tipe_pos', state.tipe_pos);
+    if (!isBekasi() && state.tipe_pos) params.set('tipe_pos', state.tipe_pos);
     if (state.q) params.set('q', state.q);
 
     const res = await fetch('/api/dashboard-data/?' + params.toString());
@@ -132,6 +223,28 @@
 
   function renderKPIs() {
     const k = state.data.analytics.kpi;
+    if (isBekasi()) {
+      document.getElementById('kpiTotalCoffee').textContent = k.total_coffee;
+      document.getElementById('kpiSubCoffee').textContent =
+        `UMKM Bekasi · 11 Kecamatan (${k.bekasi_total} total terverifikasi)`;
+      document.getElementById('kpiTotalFire').textContent = k.order_online_count ?? '—';
+      document.getElementById('kpiSubFire').textContent =
+        `UMKM mendukung Order Online (dari ${k.total_coffee} lokasi)`;
+      document.getElementById('kpiAvgDist').textContent = k.franchise_count ?? '—';
+      document.getElementById('kpiSubDist').textContent =
+        `Jaringan / Franchise (${k.total_coffee - (k.franchise_count || 0)} independen)`;
+      document.getElementById('kpiAvgRating').textContent = k.avg_rating ? `${k.avg_rating} ★` : '—';
+      document.getElementById('kpiSubRating').textContent = k.rated_count
+        ? `Dari ${k.rated_count} UMKM Bekasi berating`
+        : 'Survei UMKM Bekasi';
+      document.getElementById('vividRegionLabel').textContent = state.kecamatan ? `Kec. ${state.kecamatan}` : 'Kota Bekasi';
+      document.getElementById('miniCntCoffee').textContent = k.total_coffee;
+      document.getElementById('miniCntFire').textContent = 0;
+      document.getElementById('fullCntCoffee').textContent = k.total_coffee;
+      document.getElementById('fullCntFire').textContent = 0;
+      return;
+    }
+
     document.getElementById('kpiTotalCoffee').textContent = k.total_coffee;
     document.getElementById('kpiSubCoffee').textContent =
       `Jakarta Selatan: ${k.kota_coffee} · Pasar Minggu: ${k.pasarminggu_coffee} · Jati Padang: ${k.jatipadang_coffee}`;
@@ -150,12 +263,10 @@
       ? `Dari ${k.rated_count} lokasi terverifikasi rating Google Maps`
       : 'Data OpenStreetMap';
 
-    const labelMap = {
-      kota: 'Kota Jakarta Selatan',
-      kecamatan: 'Kecamatan Pasar Minggu',
-      kelurahan: 'Kelurahan Jati Padang',
-    };
-    document.getElementById('vividRegionLabel').textContent = labelMap[state.level];
+    let vividLabel = 'Kota Jakarta Selatan';
+    if (state.kelurahan) vividLabel = `Kel. ${state.kelurahan}`;
+    else if (state.kecamatan) vividLabel = `Kec. ${state.kecamatan}`;
+    document.getElementById('vividRegionLabel').textContent = vividLabel;
 
     document.getElementById('cntKota').textContent = k.kota_coffee + k.kota_fire;
     document.getElementById('cntKec').textContent = k.pasarminggu_coffee + k.pasarminggu_fire;
@@ -167,6 +278,15 @@
     document.getElementById('fullCntFire').textContent = k.total_fire;
   }
 
+  function getChoroColor(total) {
+    if (total >= 30) return '#9a3412';
+    if (total >= 15) return '#c2410c';
+    if (total >= 8) return '#ea580c';
+    if (total >= 3) return '#fb923c';
+    if (total >= 1) return '#fdba74';
+    return '#ffedd5';
+  }
+
   function renderBoundaries() {
     boundaryGroup.clearLayers();
     choroGroup.clearLayers();
@@ -174,25 +294,51 @@
 
     const showB = document.getElementById('toggleBoundaries').checked;
     const isChoro = state.mapMode === 'choropleth';
+    const selKec = (state.kecamatan || '').toLowerCase();
+    const selKel = (state.kelurahan || '').toLowerCase();
 
     if (isChoro) {
-      const levels = [
-        { fc: state.boundaries.kota, color: '#fed7aa', label: 'Kota' },
-        { fc: state.boundaries.kecamatan, color: '#fb923c', label: 'Kecamatan' },
-        { fc: state.boundaries.kelurahan, color: '#c2410c', label: 'Kelurahan' },
-      ];
-      levels.forEach(({ fc, color, label }) => {
-        L.geoJSON(fc, {
-          style: { fillColor: color, fillOpacity: 0.45, color: '#ffffff', weight: 2 },
-          onEachFeature: (feat, layer) => {
-            const p = feat.properties;
-            layer.bindTooltip(
-              `<strong>${label} ${esc(p.name)}</strong><br>☕ Coffee Shop: <b>${p.coffee_count}</b><br>🚒 Pos Damkar: <b>${p.fire_count}</b>`,
-              { sticky: true }
-            );
-          },
-        }).addTo(choroGroup);
-      });
+      const targetLayer = state.kecamatan ? state.boundaries.kelurahan : state.boundaries.kecamatan;
+      const targetLabel = state.kecamatan ? 'Kelurahan' : 'Kecamatan';
+      L.geoJSON(targetLayer, {
+        style: (feat) => {
+          const p = feat.properties || {};
+          const total = p.total_count ?? ((p.coffee_count || 0) + (p.fire_count || 0));
+          const isSelected = (state.kecamatan && (p.name || '').toLowerCase() === selKel) ||
+            (!state.kecamatan && (p.name || '').toLowerCase() === selKec);
+          const inSelectedKec = !state.kecamatan || (p.kecamatan || '').toLowerCase() === selKec;
+          return {
+            fillColor: getChoroColor(total),
+            fillOpacity: inSelectedKec ? (isSelected ? 0.68 : 0.45) : 0.14,
+            color: isSelected ? '#431407' : '#ffffff',
+            weight: isSelected ? 2.6 : 1.3,
+          };
+        },
+        onEachFeature: (feat, layer) => {
+          const p = feat.properties;
+          layer.bindTooltip(
+            `<strong>${targetLabel} ${esc(p.name)}</strong>${p.kecamatan && targetLabel === 'Kelurahan' ? `<br><span style="font-size:0.75rem;color:#475569">Kec. ${esc(p.kecamatan)}</span>` : ''}<br>☕ Coffee Shop: <b>${p.coffee_count || 0}</b><br>🚒 Pos Damkar: <b>${p.fire_count || 0}</b>`,
+            { sticky: true }
+          );
+          layer.on('click', () => {
+            if (targetLabel === 'Kecamatan') {
+              state.kecamatan = p.name;
+              state.kelurahan = '';
+              state.level = 'kecamatan';
+              populateKelurahanOptions(p.name);
+              syncRegionControls();
+              loadData(true);
+            } else {
+              state.kecamatan = p.kecamatan || state.kecamatan;
+              state.kelurahan = p.name;
+              state.level = 'kelurahan';
+              populateKelurahanOptions(state.kecamatan);
+              syncRegionControls();
+              loadData(true);
+            }
+          });
+        },
+      }).addTo(choroGroup);
     }
 
     if (!showB) return;
@@ -201,33 +347,48 @@
     L.geoJSON(state.boundaries.kota, {
       interactive: false,
       style: {
-        color: state.level === 'kota' ? '#ea580c' : '#a8a29e',
-        weight: state.level === 'kota' ? 2.8 : 1.5,
-        dashArray: state.level === 'kota' ? '' : '6, 4',
+        color: (!selKec && !selKel) ? '#ea580c' : '#a8a29e',
+        weight: (!selKec && !selKel) ? 2.8 : 1.5,
+        dashArray: (!selKec && !selKel) ? '' : '6, 4',
         fillColor: '#f97316',
-        fillOpacity: isChoro ? 0 : (state.level === 'kota' ? 0.05 : 0.01),
+        fillOpacity: isChoro ? 0 : ((!selKec && !selKel) ? 0.05 : 0.01),
       },
     }).addTo(boundaryGroup);
 
-    // 2. Kecamatan Pasar Minggu
+    // 2. Seluruh Kecamatan Jakarta Selatan (sorotan aktif & default Pasar Minggu)
     L.geoJSON(state.boundaries.kecamatan, {
       interactive: false,
-      style: {
-        color: state.level === 'kecamatan' ? '#ea580c' : '#f97316',
-        weight: state.level === 'kecamatan' ? 3 : 2,
-        fillColor: '#fb923c',
-        fillOpacity: isChoro ? 0 : (state.level === 'kecamatan' ? 0.09 : 0.03),
+      style: (feat) => {
+        const name = (feat.properties?.name || '').toLowerCase();
+        const isSel = selKec && name === selKec;
+        const isFocus = feat.properties?.is_focus;
+        return {
+          color: isSel ? '#ea580c' : (isFocus ? '#f97316' : '#cbd5e1'),
+          weight: isSel ? 3 : (isFocus ? 2 : 1.1),
+          fillColor: isSel ? '#fb923c' : '#fdba74',
+          fillOpacity: isChoro ? 0 : (isSel && !selKel ? 0.09 : (isFocus ? 0.025 : 0)),
+        };
       },
     }).addTo(boundaryGroup);
 
-    // 3. Kelurahan Jati Padang
+    // 3. Kelurahan aktif (atau seluruh kelurahan di dalam kecamatan terpilih / sorotan Jati Padang)
     L.geoJSON(state.boundaries.kelurahan, {
       interactive: false,
-      style: {
-        color: '#9a3412',
-        weight: state.level === 'kelurahan' ? 3.2 : 2.2,
-        fillColor: '#ea580c',
-        fillOpacity: isChoro ? 0 : (state.level === 'kelurahan' ? 0.14 : 0.08),
+      filter: (feat) => {
+        const p = feat.properties || {};
+        if (selKel) return (p.name || '').toLowerCase() === selKel && (!selKec || (p.kecamatan || '').toLowerCase() === selKec);
+        if (selKec) return (p.kecamatan || '').toLowerCase() === selKec;
+        return Boolean(p.is_focus);
+      },
+      style: (feat) => {
+        const p = feat.properties || {};
+        const isSel = selKel && (p.name || '').toLowerCase() === selKel;
+        return {
+          color: isSel || p.is_focus ? '#9a3412' : '#c2410c',
+          weight: isSel ? 3.2 : (p.is_focus ? 2.2 : 1.4),
+          fillColor: '#ea580c',
+          fillOpacity: isChoro ? 0 : (isSel ? 0.14 : (p.is_focus ? 0.06 : 0.03)),
+        };
       },
     }).addTo(boundaryGroup);
   }
@@ -277,6 +438,25 @@
   }
 
   function buildCoffeePopup(p) {
+    if (p.layer === 'umkm_bekasi') {
+      const ratingTxt = p.rating ? `<strong>⭐ ${p.rating}</strong> (${p.jumlah_ulasan} ulasan)` : 'Belum ada rating';
+      const safeName = esc(p.nama).replace(/'/g, "\\'");
+      return `
+        <div>
+          <div class="popup-head coffee">
+            <div class="popup-badge">☕ ${esc(p.afiliasi_franchise || p.kategori)}</div>
+            <div class="popup-title">${esc(p.nama)}</div>
+          </div>
+          <div class="popup-body">
+            <div>⭐ ${ratingTxt}</div>
+            <div>🏘️ Kec. <b>${esc(p.kecamatan)}</b>, Kota Bekasi</div>
+            ${p.range_harga ? `<div>💰 ${esc(p.range_harga)}</div>` : ''}
+            ${p.jenis_jalan ? `<div>🛣️ ${esc(p.jenis_jalan)}</div>` : ''}
+            <div>🛵 Order Online: <b>${esc(p.order_online || '-')}</b></div>
+            <div class="mono" style="font-size:0.75rem;color:#64748b">${p.latitude}, ${p.longitude}</div>
+          </div>
+        </div>`;
+    }
     const nf = p.nearest_fire;
     const ratingTxt = p.rating ? `<strong>⭐ ${p.rating}</strong> (${p.jumlah_ulasan} ulasan)` : 'Belum ada rating';
     const spatial = nf ? `
@@ -304,10 +484,6 @@
           <div class="mono" style="font-size:0.75rem;color:#64748b">${p.latitude}, ${p.longitude}</div>
           ${spatial}
         </div>
-        <div class="popup-actions">
-          <button class="btn btn-soft btn-sm" onclick="window.__openEdit('coffeeshop', ${p.id})">✏️ Edit</button>
-          <button class="btn btn-danger btn-sm" onclick="window.__openDelete('coffeeshop', ${p.id}, '${esc(p.nama).replace(/'/g,"\\'")}')">🗑️ Hapus</button>
-        </div>
       </div>`;
   }
 
@@ -331,10 +507,6 @@
           </div>
           <div style="font-size:0.74rem;color:#64748b">📚 ${esc(p.sumber_data)}</div>
         </div>
-        <div class="popup-actions">
-          <button class="btn btn-soft btn-sm" onclick="window.__openEdit('firestation', ${p.id})">✏️ Edit</button>
-          <button class="btn btn-danger btn-sm" onclick="window.__openDelete('firestation', ${p.id}, '${esc(p.nama).replace(/'/g,"\\'")}')">🗑️ Hapus</button>
-        </div>
       </div>`;
   }
 
@@ -351,34 +523,64 @@
   function zoomToLevel() {
     if (!state.boundaries) return;
     let feat = null;
-    if (state.level === 'kelurahan') feat = state.boundaries.kelurahan.features[0];
-    else if (state.level === 'kecamatan') feat = state.boundaries.kecamatan.features[0];
-    else feat = state.boundaries.kota.features[0];
+    const selKec = (state.kecamatan || '').toLowerCase();
+    const selKel = (state.kelurahan || '').toLowerCase();
+
+    if (selKel) {
+      feat = state.boundaries.kelurahan.features.find(
+        (f) => (f.properties?.name || '').toLowerCase() === selKel &&
+          (!selKec || (f.properties?.kecamatan || '').toLowerCase() === selKec)
+      );
+    } else if (selKec) {
+      feat = state.boundaries.kecamatan.features.find(
+        (f) => (f.properties?.name || '').toLowerCase() === selKec
+      );
+    }
+    if (!feat) feat = state.boundaries.kota.features[0];
 
     if (feat && feat.properties.bbox) {
       const [minLng, minLat, maxLng, maxLat] = feat.properties.bbox;
       map.fitBounds([[minLat, minLng], [maxLat, maxLng]], {
         padding: [26, 26],
-        maxZoom: state.level === 'kelurahan' ? 15 : (state.level === 'kecamatan' ? 13 : 12),
+        maxZoom: selKel ? 15 : (selKec ? 13 : 12),
       });
     }
   }
 
   function updateStatusAndLegend() {
-    const mapTxt = {
-      kota: 'Wilayah Aktif: <strong>Kota Administrasi Jakarta Selatan</strong>',
-      kecamatan: 'Wilayah Aktif: <strong>Kecamatan Pasar Minggu · Kota Jakarta Selatan</strong>',
-      kelurahan: 'Wilayah Aktif: <strong>Kelurahan Jati Padang · Kecamatan Pasar Minggu · Kota Jakarta Selatan</strong>',
-    };
-    document.getElementById('statusRegionText').innerHTML = mapTxt[state.level];
+    let statusHtml = isBekasi()
+      ? 'Wilayah Aktif: <strong>Kota Bekasi (11 Kecamatan · UMKM)</strong>'
+      : 'Wilayah Aktif: <strong>Kota Administrasi Jakarta Selatan</strong>';
+    if (isBekasi() && state.kecamatan) {
+      statusHtml = `Wilayah Aktif: <strong>Kecamatan ${esc(state.kecamatan)} · Kota Bekasi (UMKM)</strong>`;
+    } else if (!isBekasi() && state.kelurahan) {
+      statusHtml = `Wilayah Aktif: <strong>Kelurahan ${esc(state.kelurahan)} · Kecamatan ${esc(state.kecamatan)} · Kota Jakarta Selatan</strong>`;
+    } else if (!isBekasi() && state.kecamatan) {
+      statusHtml = `Wilayah Aktif: <strong>Kecamatan ${esc(state.kecamatan)} · Kota Jakarta Selatan</strong>`;
+    }
+    document.getElementById('statusRegionText').innerHTML = statusHtml;
 
     const leg = document.getElementById('mapLegend');
     if (state.mapMode === 'choropleth') {
+      const choroTitle = isBekasi()
+        ? 'Legenda Choropleth (11 Kecamatan Bekasi)'
+        : `Legenda Choropleth (${state.kecamatan ? 'Kelurahan' : 'Kecamatan'})`;
       leg.innerHTML = `
-        <h4>Legenda Choropleth</h4>
-        <div class="legend-row"><span class="swatch" style="background:#3730a3;border-radius:3px"></span> Kelurahan Jati Padang</div>
-        <div class="legend-row"><span class="swatch" style="background:#6366f1;border-radius:3px"></span> Kecamatan Pasar Minggu</div>
-        <div class="legend-row"><span class="swatch" style="background:#a5b4fc;border-radius:3px"></span> Kota Jakarta Selatan</div>
+        <h4>${choroTitle}</h4>
+        <div class="legend-row"><span class="swatch" style="background:#9a3412;border-radius:3px"></span> ≥ 30 Lokasi</div>
+        <div class="legend-row"><span class="swatch" style="background:#c2410c;border-radius:3px"></span> 15 - 29 Lokasi</div>
+        <div class="legend-row"><span class="swatch" style="background:#ea580c;border-radius:3px"></span> 8 - 14 Lokasi</div>
+        <div class="legend-row"><span class="swatch" style="background:#fb923c;border-radius:3px"></span> 3 - 7 Lokasi</div>
+        <div class="legend-row"><span class="swatch" style="background:#fdba74;border-radius:3px"></span> 1 - 2 Lokasi</div>
+        <div class="legend-row"><span class="swatch" style="background:#ffedd5;border:1px solid #fed7aa;border-radius:3px"></span> 0 Lokasi</div>
+      `;
+    } else if (isBekasi()) {
+      leg.innerHTML = `
+        <h4>Legenda Peta (UMKM Bekasi)</h4>
+        <div class="legend-row"><span class="swatch" style="background:#d97706"></span> Kafe Independen / Lokal</div>
+        <div class="legend-row"><span class="swatch" style="background:#0284c7"></span> Jaringan / Franchise</div>
+        <div class="legend-row"><span class="swatch" style="background:#7c3aed"></span> Specialty / Roastery</div>
+        <div class="legend-row"><span class="swatch" style="background:rgba(234,88,12,0.16);border:2px solid #9a3412;border-radius:3px"></span> Batas Kecamatan Bekasi</div>
       `;
     } else if (state.mapMode === 'fire') {
       leg.innerHTML = `
@@ -401,15 +603,30 @@
 
   function renderCharts() {
     const a = state.data.analytics;
+    const regTitleEl = document.getElementById('chartRegionTitle');
+    const distTitleEl = document.getElementById('chartDistanceTitle');
+    if (regTitleEl) {
+      regTitleEl.textContent = isBekasi()
+        ? 'Perbandingan 11 Kecamatan (Kota Bekasi)'
+        : 'Perbandingan 3 Tingkat Wilayah';
+    }
+    if (distTitleEl) {
+      distTitleEl.textContent = isBekasi()
+        ? 'Top Afiliasi Franchise UMKM Bekasi'
+        : 'Jarak Coffee Shop ke Pos Damkar Terdekat';
+    }
+    const regionDatasets = isBekasi()
+      ? [{ label: 'UMKM Bekasi', data: a.by_region.map((r) => r.coffee_count), backgroundColor: '#ea580c', borderRadius: 6 }]
+      : [
+          { label: 'Coffee Shop', data: a.by_region.map((r) => r.coffee_count), backgroundColor: '#ea580c', borderRadius: 6 },
+          { label: 'Pos Damkar', data: a.by_region.map((r) => r.fire_count), backgroundColor: '#dc2626', borderRadius: 6 },
+        ];
     if (chartRegion) chartRegion.destroy();
     chartRegion = new Chart(document.getElementById('chartRegion'), {
       type: 'bar',
       data: {
         labels: a.by_region.map((r) => r.name),
-        datasets: [
-          { label: 'Coffee Shop', data: a.by_region.map((r) => r.coffee_count), backgroundColor: '#ea580c', borderRadius: 6 },
-          { label: 'Pos Damkar', data: a.by_region.map((r) => r.fire_count), backgroundColor: '#dc2626', borderRadius: 6 },
-        ],
+        datasets: regionDatasets,
       },
       options: {
         responsive: true, maintainAspectRatio: false,
@@ -425,9 +642,9 @@
       data: {
         labels: dEntries.map((e) => e[0]),
         datasets: [{
-          label: 'Coffee Shop',
+          label: isBekasi() ? 'Jumlah UMKM' : 'Coffee Shop',
           data: dEntries.map((e) => e[1]),
-          backgroundColor: ['#10b981', '#f59e0b', '#ea580c', '#dc2626'],
+          backgroundColor: ['#10b981', '#f59e0b', '#ea580c', '#dc2626', '#7c3aed', '#0ea5e9'],
           borderRadius: 6,
         }],
       },
@@ -442,9 +659,29 @@
   function buildTableRows(layer, queryStr) {
     const q = (queryStr || '').trim().toLowerCase();
     if (layer === 'coffeeshop') {
+      if (isBekasi()) {
+        const rows = state.data.coffeeshops.features.map((f) => f.properties)
+          .filter((p) => !q || `${p.nama} ${p.afiliasi_franchise} ${p.kecamatan} ${p.range_harga} ${p.jenis_jalan}`.toLowerCase().includes(q));
+        const head = `<tr><th>Nama UMKM</th><th>Kecamatan</th><th>Franchise / Kategori</th><th>Order Online</th><th>Rating</th><th>FOKUS PETA</th></tr>`;
+        const body = rows.length ? rows.map((p) => `
+          <tr>
+            <td onclick="window.__focusOnMap('coffeeshop', ${p.id})"><strong>${esc(p.nama)}</strong><br><span style="font-size:0.78rem;color:#64748b">${esc(p.range_harga || p.alamat).slice(0, 62)}</span></td>
+            <td>${esc(p.kecamatan)}<br><span style="font-size:0.75rem;color:#64748b">Kota Bekasi</span></td>
+            <td><span class="pastel-pill pastel-indigo">${esc(p.afiliasi_franchise || p.kategori)}</span></td>
+            <td><span class="pastel-pill ${(p.order_online || '').toLowerCase() === 'ya' ? 'pastel-mint' : 'pastel-pink'}">${esc(p.order_online || '-')}</span></td>
+            <td>${p.rating ? `<strong>⭐ ${p.rating}</strong>` : '—'}</td>
+            <td>
+              <div class="action-cell">
+                <button class="btn btn-soft btn-sm" onclick="window.__focusOnMap('coffeeshop', ${p.id})" title="Lihat di Peta">📍 Fokus</button>
+              </div>
+            </td>
+          </tr>`).join('')
+          : '<tr><td colspan="6" style="text-align:center;padding:1.8rem;color:#64748b">Tidak ada data UMKM Bekasi ditemukan.</td></tr>';
+        return { head, body };
+      }
       const rows = state.data.coffeeshops.features.map((f) => f.properties)
         .filter((p) => !q || `${p.nama} ${p.kelurahan} ${p.kecamatan} ${p.alamat} ${p.kategori}`.toLowerCase().includes(q));
-      const head = `<tr><th>Nama Coffee Shop</th><th>Wilayah</th><th>Kategori</th><th>Damkar Terdekat</th><th>Rating</th><th>Aksi CRUD</th></tr>`;
+      const head = `<tr><th>Nama Coffee Shop</th><th>Wilayah</th><th>Kategori</th><th>Damkar Terdekat</th><th>Rating</th><th>FOKUS PETA</th></tr>`;
       const body = rows.length ? rows.map((p) => `
         <tr>
           <td onclick="window.__focusOnMap('coffeeshop', ${p.id})"><strong>${esc(p.nama)}</strong><br><span style="font-size:0.8rem;color:#64748b">${esc(p.alamat).slice(0, 62)}</span></td>
@@ -454,9 +691,7 @@
           <td>${p.rating ? `<strong>⭐ ${p.rating}</strong>` : '—'}</td>
           <td>
             <div class="action-cell">
-              <button class="btn btn-soft btn-sm" onclick="window.__focusOnMap('coffeeshop', ${p.id})" title="Lihat di Peta">📍</button>
-              <button class="btn btn-vivid btn-sm" onclick="window.__openEdit('coffeeshop', ${p.id})">Edit</button>
-              <button class="btn btn-danger btn-sm" onclick="window.__openDelete('coffeeshop', ${p.id}, '${esc(p.nama).replace(/'/g,"\\'")}')">Hapus</button>
+              <button class="btn btn-soft btn-sm" onclick="window.__focusOnMap('coffeeshop', ${p.id})" title="Lihat di Peta">📍 Fokus</button>
             </div>
           </td>
         </tr>`).join('')
@@ -465,7 +700,7 @@
     } else {
       const rows = state.data.firestations.features.map((f) => f.properties)
         .filter((p) => !q || `${p.nama} ${p.sektor} ${p.kelurahan} ${p.kecamatan} ${p.alamat}`.toLowerCase().includes(q));
-      const head = `<tr><th>Nama Pos / Sektor</th><th>Wilayah</th><th>Tipe Pos</th><th>Cakupan ≤1.5 km</th><th>Darurat</th><th>Aksi CRUD</th></tr>`;
+      const head = `<tr><th>Nama Pos / Sektor</th><th>Wilayah</th><th>Tipe Pos</th><th>Cakupan ≤1.5 km</th><th>Darurat</th><th>FOKUS PETA</th></tr>`;
       const body = rows.length ? rows.map((p) => `
         <tr>
           <td onclick="window.__focusOnMap('firestation', ${p.id})"><strong>${esc(p.nama)}</strong><br><span style="font-size:0.8rem;color:#64748b">${esc(p.alamat).slice(0, 62)}</span></td>
@@ -475,9 +710,7 @@
           <td><span class="pastel-pill pastel-pink">${esc(p.nomor_darurat)}</span></td>
           <td>
             <div class="action-cell">
-              <button class="btn btn-soft btn-sm" onclick="window.__focusOnMap('firestation', ${p.id})" title="Lihat di Peta">📍</button>
-              <button class="btn btn-vivid btn-sm" onclick="window.__openEdit('firestation', ${p.id})">Edit</button>
-              <button class="btn btn-danger btn-sm" onclick="window.__openDelete('firestation', ${p.id}, '${esc(p.nama).replace(/'/g,"\\'")}')">Hapus</button>
+              <button class="btn btn-soft btn-sm" onclick="window.__focusOnMap('firestation', ${p.id})" title="Lihat di Peta">📍 Fokus</button>
             </div>
           </td>
         </tr>`).join('')
@@ -488,18 +721,26 @@
 
   // ==================== DASHBOARD CRUD FUNCTIONS ====================
   function openCreateModal(layer) {
+    const actualLayer = (layer === 'coffeeshop' && isBekasi()) ? 'umkm_bekasi' : layer;
     document.getElementById('crudForm').reset();
-    document.getElementById('formLayer').value = layer;
+    document.getElementById('formLayer').value = actualLayer;
     document.getElementById('formId').value = '';
-    const isC = layer === 'coffeeshop';
-    document.getElementById('crudModalTitle').textContent = isC ? '☕ Tambah Coffee Shop Baru' : '🚒 Tambah Pos Pemadam Kebakaran Baru';
+    const isU = actualLayer === 'umkm_bekasi';
+    const isC = actualLayer === 'coffeeshop' || isU;
+    document.getElementById('crudModalTitle').textContent = isU
+      ? '☕ Tambah UMKM Bekasi Baru'
+      : (actualLayer === 'coffeeshop' ? '☕ Tambah Coffee Shop Baru' : '🚒 Tambah Pos Pemadam Kebakaran Baru');
     document.getElementById('coffeeFields').style.display = isC ? 'grid' : 'none';
+    const umkmEl = document.getElementById('umkmFields');
+    if (umkmEl) umkmEl.style.display = isU ? 'grid' : 'none';
     document.getElementById('fireFields').style.display = isC ? 'none' : 'grid';
-    document.getElementById('formLat').value = -6.288500;
-    document.getElementById('formLng').value = 106.831500;
-    document.getElementById('formKecamatan').value = 'Pasar Minggu';
-    document.getElementById('formKelurahan').value = 'Jati Padang';
-    document.getElementById('formSumber').value = isC ? 'Google Maps / Input Dashboard' : 'pemadam.jakarta.go.id (Sudin Gulkarmat Jakarta Selatan)';
+    document.getElementById('formLat').value = isU ? -6.261500 : -6.288500;
+    document.getElementById('formLng').value = isU ? 106.989600 : 106.831500;
+    document.getElementById('formKecamatan').value = state.kecamatan || (isU ? 'Bekasi Selatan' : DEFAULT_KECAMATAN);
+    document.getElementById('formKelurahan').value = isU ? '' : (state.kelurahan || DEFAULT_KELURAHAN);
+    document.getElementById('formSumber').value = isU
+      ? 'Input Dashboard UMKM Bekasi'
+      : (actualLayer === 'coffeeshop' ? 'Google Maps / Input Dashboard' : 'pemadam.jakarta.go.id (Sudin Gulkarmat Jakarta Selatan)');
     if (isC) document.getElementById('formJam').value = '08.00 - 22.00';
     else {
       document.getElementById('formSektor').value = 'Sektor Pasar Minggu';
@@ -510,28 +751,41 @@
   }
 
   window.__openEdit = async function (layer, id) {
-    const url = layer === 'coffeeshop' ? `/api/coffeeshops/${id}/` : `/api/firestations/${id}/`;
+    const url = layer === 'umkm_bekasi'
+      ? `/api/umkm-bekasi/${id}/`
+      : (layer === 'coffeeshop' ? `/api/coffeeshops/${id}/` : `/api/firestations/${id}/`);
     try {
       const res = await fetch(url);
       const { data: d } = await res.json();
-      const isC = layer === 'coffeeshop';
+      const isU = layer === 'umkm_bekasi';
+      const isC = layer === 'coffeeshop' || isU;
       document.getElementById('formLayer').value = layer;
       document.getElementById('formId').value = d.id;
-      document.getElementById('crudModalTitle').textContent = isC ? `✏️ Edit Coffee Shop: ${d.nama}` : `✏️ Edit Pos Damkar: ${d.nama}`;
+      document.getElementById('crudModalTitle').textContent = isU
+        ? `✏️ Edit UMKM Bekasi: ${d.nama}`
+        : (layer === 'coffeeshop' ? `✏️ Edit Coffee Shop: ${d.nama}` : `✏️ Edit Pos Damkar: ${d.nama}`);
       document.getElementById('coffeeFields').style.display = isC ? 'grid' : 'none';
+      const umkmEl = document.getElementById('umkmFields');
+      if (umkmEl) umkmEl.style.display = isU ? 'grid' : 'none';
       document.getElementById('fireFields').style.display = isC ? 'none' : 'grid';
       document.getElementById('formNama').value = d.nama;
       document.getElementById('formLat').value = d.latitude;
       document.getElementById('formLng').value = d.longitude;
       document.getElementById('formKecamatan').value = d.kecamatan;
-      document.getElementById('formKelurahan').value = d.kelurahan;
-      document.getElementById('formAlamat').value = d.alamat;
+      document.getElementById('formKelurahan').value = d.kelurahan || '';
+      document.getElementById('formAlamat').value = d.alamat || '';
       document.getElementById('formSumber').value = d.sumber_data || '';
       if (isC) {
         document.getElementById('formKategori').value = d.kategori;
         document.getElementById('formRating').value = d.rating ?? '';
         document.getElementById('formUlasan').value = d.jumlah_ulasan ?? 0;
         document.getElementById('formJam').value = d.jam_operasional || '';
+        if (isU) {
+          document.getElementById('formFranchise').value = d.afiliasi_franchise || '';
+          document.getElementById('formHarga').value = d.range_harga || '';
+          document.getElementById('formJenisJalan').value = d.jenis_jalan || '';
+          document.getElementById('formOrderOnline').value = d.order_online || 'Ya';
+        }
       } else {
         document.getElementById('formTipePos').value = d.tipe_pos;
         document.getElementById('formSektor').value = d.sektor;
@@ -554,7 +808,8 @@
     e.preventDefault();
     const layer = document.getElementById('formLayer').value;
     const id = document.getElementById('formId').value;
-    const isC = layer === 'coffeeshop';
+    const isU = layer === 'umkm_bekasi';
+    const isC = layer === 'coffeeshop' || isU;
 
     const payload = {
       nama: document.getElementById('formNama').value.trim(),
@@ -571,6 +826,12 @@
       payload.rating = rv === '' ? null : parseFloat(rv);
       payload.jumlah_ulasan = parseInt(document.getElementById('formUlasan').value || '0', 10);
       payload.jam_operasional = document.getElementById('formJam').value.trim();
+      if (isU) {
+        payload.afiliasi_franchise = document.getElementById('formFranchise').value.trim();
+        payload.range_harga = document.getElementById('formHarga').value.trim();
+        payload.jenis_jalan = document.getElementById('formJenisJalan').value.trim();
+        payload.order_online = document.getElementById('formOrderOnline').value;
+      }
     } else {
       payload.tipe_pos = document.getElementById('formTipePos').value;
       payload.sektor = document.getElementById('formSektor').value.trim();
@@ -578,7 +839,7 @@
       payload.nomor_darurat = document.getElementById('formDarurat').value.trim();
     }
 
-    const base = isC ? '/api/coffeeshops/' : '/api/firestations/';
+    const base = isU ? '/api/umkm-bekasi/' : (layer === 'coffeeshop' ? '/api/coffeeshops/' : '/api/firestations/');
     const res = await fetch(id ? `${base}${id}/` : base, {
       method: id ? 'PUT' : 'POST',
       headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrf() },
@@ -595,7 +856,9 @@
   async function confirmDeleteData() {
     if (!state.deleteTarget) return;
     const { layer, id } = state.deleteTarget;
-    const url = layer === 'coffeeshop' ? `/api/coffeeshops/${id}/` : `/api/firestations/${id}/`;
+    const url = layer === 'umkm_bekasi'
+      ? `/api/umkm-bekasi/${id}/`
+      : (layer === 'coffeeshop' ? `/api/coffeeshops/${id}/` : `/api/firestations/${id}/`);
     const res = await fetch(url, { method: 'DELETE', headers: { 'X-CSRFToken': getCsrf() } });
     const json = await res.json();
     if (!res.ok) { showToast(json.error || 'Gagal menghapus data.', 'error'); return; }
@@ -654,8 +917,18 @@
 
   function setLevel(lvl) {
     state.level = lvl;
-    document.getElementById('heroRegionSelect').value = lvl;
-    document.querySelectorAll('.region-tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.level === lvl));
+    if (lvl === 'kota') {
+      state.kecamatan = '';
+      state.kelurahan = '';
+    } else if (lvl === 'kecamatan') {
+      state.kecamatan = DEFAULT_KECAMATAN;
+      state.kelurahan = '';
+    } else {
+      state.kecamatan = DEFAULT_KECAMATAN;
+      state.kelurahan = DEFAULT_KELURAHAN;
+    }
+    populateKelurahanOptions(state.kecamatan);
+    syncRegionControls();
     loadData(true);
   }
 
@@ -676,6 +949,39 @@
 
     document.getElementById('heroRegionSelect').addEventListener('change', (e) => setLevel(e.target.value));
     document.querySelectorAll('.region-tab-btn').forEach((b) => b.addEventListener('click', () => setLevel(b.dataset.level)));
+
+    document.getElementById('filterKota')?.addEventListener('change', async (e) => {
+      state.kota = e.target.value;
+      if (isBekasi()) {
+        state.kecamatan = '';
+        state.kelurahan = '';
+        state.level = 'kota';
+        state.tableLayer = 'coffeeshop';
+        state.tipe_pos = '';
+        if (state.mapMode === 'fire') state.mapMode = 'combined';
+      } else {
+        state.kecamatan = DEFAULT_KECAMATAN;
+        state.kelurahan = DEFAULT_KELURAHAN;
+        state.level = 'kelurahan';
+      }
+      await loadBoundaries();
+      await loadData(true);
+    });
+
+    document.getElementById('filterKecamatan')?.addEventListener('change', (e) => {
+      state.kecamatan = e.target.value;
+      state.kelurahan = '';
+      state.level = state.kecamatan ? 'kecamatan' : 'kota';
+      populateKelurahanOptions(state.kecamatan);
+      syncRegionControls();
+      loadData(true);
+    });
+    document.getElementById('filterKelurahan')?.addEventListener('change', (e) => {
+      state.kelurahan = e.target.value;
+      state.level = state.kelurahan ? 'kelurahan' : (state.kecamatan ? 'kecamatan' : 'kota');
+      syncRegionControls();
+      loadData(true);
+    });
 
     let t = null;
     document.getElementById('filterSearch').addEventListener('input', (e) => {
@@ -722,31 +1028,37 @@
     document.getElementById('fullTableSearch').addEventListener('input', renderTables);
 
     document.getElementById('btnExportGeoJSON').addEventListener('click', () => {
-      const p = new URLSearchParams({ layer: 'all' });
-      if (state.level === 'kecamatan') p.set('kecamatan', 'Pasar Minggu');
-      if (state.level === 'kelurahan') { p.set('kecamatan', 'Pasar Minggu'); p.set('kelurahan', 'Jati Padang'); }
+      const p = new URLSearchParams({
+        kota: state.kota,
+        layer: isBekasi() ? 'umkm_bekasi' : 'all',
+      });
+      if (state.kecamatan) p.set('kecamatan', state.kecamatan);
+      if (!isBekasi() && state.kelurahan) p.set('kelurahan', state.kelurahan);
       window.location.href = '/api/export/geojson/?' + p.toString();
     });
     document.getElementById('btnExportCSV').addEventListener('click', () => {
-      const p = new URLSearchParams({ layer: state.tableLayer });
-      if (state.level === 'kecamatan') p.set('kecamatan', 'Pasar Minggu');
-      if (state.level === 'kelurahan') { p.set('kecamatan', 'Pasar Minggu'); p.set('kelurahan', 'Jati Padang'); }
+      const p = new URLSearchParams({
+        kota: state.kota,
+        layer: isBekasi() ? 'umkm_bekasi' : state.tableLayer,
+      });
+      if (state.kecamatan) p.set('kecamatan', state.kecamatan);
+      if (!isBekasi() && state.kelurahan) p.set('kelurahan', state.kelurahan);
       window.location.href = '/api/export/csv/?' + p.toString();
     });
 
-    // CRUD Event Bindings on Dashboard
-    document.getElementById('btnAddCoffeeHero').addEventListener('click', () => openCreateModal('coffeeshop'));
-    document.getElementById('btnAddFireHero').addEventListener('click', () => openCreateModal('firestation'));
-    document.getElementById('btnAddCoffeeTable').addEventListener('click', () => openCreateModal('coffeeshop'));
-    document.getElementById('btnAddFireTable').addEventListener('click', () => openCreateModal('firestation'));
-    document.getElementById('crudForm').addEventListener('submit', saveCrudForm);
-    document.getElementById('btnCloseCrudModal').addEventListener('click', () => document.getElementById('crudModal').classList.remove('open'));
-    document.getElementById('btnCancelModal').addEventListener('click', () => document.getElementById('crudModal').classList.remove('open'));
-    document.getElementById('btnPickOnMap').addEventListener('click', startPicker);
-    document.getElementById('btnCancelPick').addEventListener('click', () => { stopPicker(); document.getElementById('crudModal').classList.add('open'); });
-    document.getElementById('btnCloseDelete').addEventListener('click', () => document.getElementById('deleteModal').classList.remove('open'));
-    document.getElementById('btnCancelDelete').addEventListener('click', () => document.getElementById('deleteModal').classList.remove('open'));
-    document.getElementById('btnConfirmDelete').addEventListener('click', confirmDeleteData);
+    // Public Dashboard is Read-Only — CRUD actions live inside /panel-admin/
+    document.getElementById('btnAddCoffeeHero')?.addEventListener('click', () => openCreateModal('coffeeshop'));
+    document.getElementById('btnAddFireHero')?.addEventListener('click', () => openCreateModal('firestation'));
+    document.getElementById('btnAddCoffeeTable')?.addEventListener('click', () => openCreateModal('coffeeshop'));
+    document.getElementById('btnAddFireTable')?.addEventListener('click', () => openCreateModal('firestation'));
+    document.getElementById('crudForm')?.addEventListener('submit', saveCrudForm);
+    document.getElementById('btnCloseCrudModal')?.addEventListener('click', () => document.getElementById('crudModal')?.classList.remove('open'));
+    document.getElementById('btnCancelModal')?.addEventListener('click', () => document.getElementById('crudModal')?.classList.remove('open'));
+    document.getElementById('btnPickOnMap')?.addEventListener('click', startPicker);
+    document.getElementById('btnCancelPick')?.addEventListener('click', () => { stopPicker(); document.getElementById('crudModal')?.classList.add('open'); });
+    document.getElementById('btnCloseDelete')?.addEventListener('click', () => document.getElementById('deleteModal')?.classList.remove('open'));
+    document.getElementById('btnCancelDelete')?.addEventListener('click', () => document.getElementById('deleteModal')?.classList.remove('open'));
+    document.getElementById('btnConfirmDelete')?.addEventListener('click', confirmDeleteData);
 
     // Emergency Damkar Contact Modal
     const emgModal = document.getElementById('emergencyModal');
